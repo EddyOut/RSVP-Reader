@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RSVP Reader</title>
+<style>
+:root{color-scheme:dark}
+body{font-family:-apple-system,system-ui,"Segoe UI",Roboto,sans-serif;background:#111;color:#eee;margin:0 auto;padding:16px;max-width:680px}
+h1{font-size:22px;margin:4px 0 2px}
+h2{font-size:16px;margin:22px 0 8px;color:#ffb347}
+.card{background:#1c1c1c;border:1px solid #2c2c2c;border-radius:10px;padding:14px;margin:10px 0}
+button{background:#ffaa28;color:#111;border:0;border-radius:8px;padding:10px 14px;font-weight:600;font-size:15px}
+button:disabled{opacity:.5}
+button.sec{background:#333;color:#eee}
+button.del{background:#5a1d1d;color:#fdd;padding:6px 10px}
+input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #444;background:#0c0c0c;color:#eee;font-size:16px;margin:4px 0 10px}
+input[type=file]{margin-bottom:8px;max-width:100%}
+.muted{color:#999;font-size:13px}
+.row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #262626}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+progress{width:100%;height:14px}
+#log{white-space:pre-wrap;font-size:13px;color:#bbb;margin-top:8px}
+</style>
+</head>
+<body>
+<h1>RSVP Reader</h1>
+<div class="muted" id="dev">Connecting...</div>
+
+<h2>Add books</h2>
+<div class="card">
+  <input type="file" id="files" accept=".epub,.txt,application/epub+zip,text/plain" multiple>
+  <p class="muted">DRM-free EPUB or plain .txt. The book is converted here in your browser; only clean text and the chapter list are sent to the reader.</p>
+  <button id="go">Convert &amp; upload</button>
+  <div id="prog" style="display:none;margin-top:10px"><progress id="pb" max="100" value="0"></progress></div>
+  <div id="log"></div>
+</div>
+
+<h2>Books on the reader</h2>
+<div class="card"><div id="space" class="muted"></div><div id="books"></div></div>
+
+<h2>Wi-Fi network</h2>
+<div class="card">
+  <p class="muted">Optional. Next time you start Wi-Fi upload, the reader joins this network first instead of making its own "RSVP-Reader" hotspot.</p>
+  <label>Network name<input type="text" id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label>Password<input type="password" id="pass"></label>
+  <button id="savewifi">Save Wi-Fi</button> <button class="sec" id="forget">Forget</button>
+  <div id="wifimsg" class="muted" style="margin-top:8px"></div>
+</div>
+
+<script src="jszip.min.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const logEl = $('log');
+const log = m => { logEl.textContent += m + '\n'; };
+const fmtBytes = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.ceil(n / 1024)) + ' KB';
+let INFO = { maxBook: 3 * 1024 * 1024 };
+
+async function getJSON(u) {
+  const r = await fetch(u, { cache: 'no-store' });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+async function refresh() {
+  try {
+    INFO = await getJSON('/api/info');
+    $('dev').textContent = (INFO.mode === 'ap' ? 'Hotspot "' + INFO.ssid + '"' : 'On Wi-Fi "' + INFO.ssid + '"') + ' - ' + INFO.ip + ' - firmware v' + INFO.version;
+    $('space').textContent = 'Storage: ' + fmtBytes(INFO.used) + ' used of ' + fmtBytes(INFO.total) + ' (' + fmtBytes(INFO.total - INFO.used) + ' free)';
+    if (!$('ssid').value && INFO.savedSsid) $('ssid').value = INFO.savedSsid;
+    const books = await getJSON('/api/books');
+    const box = $('books');
+    box.innerHTML = '';
+    if (!books.length) box.innerHTML = '<p class="muted">No books yet.</p>';
+    for (const b of books) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = '<div class="t"><b></b><span class="muted"></span></div><button class="del">Delete</button>';
+      const pct = b.words ? Math.round(100 * b.pos / b.words) : 0;
+      row.querySelector('b').textContent = b.title;
+      row.querySelector('span').textContent = (b.author ? b.author + ' - ' : '') + b.words.toLocaleString() + ' words - ' + pct + '% read - ' + fmtBytes(b.bytes);
+      row.querySelector('button').onclick = async () => {
+        if (!confirm('Delete "' + b.title + '" from the reader?')) return;
+        const r = await fetch('/api/delete?id=' + b.id, { method: 'POST' });
+        if (!r.ok) alert(await r.text());
+        refresh();
+      };
+      box.appendChild(row);
+    }
+  } catch (e) {
+    $('dev').textContent = 'Cannot reach the reader: ' + e.message;
+  }
+}
+
+// ---- text helpers -------------------------------------------------------
+// The reader's font is ASCII only, so fold typography and accents to ASCII.
+function fold(s) {
+  return s
+    .replace(/[\u2018\u2019\u201A\u201B\u2032\u00B4\u0060]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F\u2033\u00AB\u00BB]/g, '"')
+    .replace(/[ \t]*[\u2014\u2015][ \t]*/g, '- ')
+    .replace(/[\u2010-\u2013\u2212]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    .replace(/[\u00AD\u200B-\u200D\u2060\uFEFF]/g, '')
+    .replace(/\u00C6/g, 'AE').replace(/\u00E6/g, 'ae').replace(/\u0152/g, 'OE').replace(/\u0153/g, 'oe')
+    .replace(/\u00DF/g, 'ss').replace(/\u00D8/g, 'O').replace(/\u00F8/g, 'o').replace(/\u0141/g, 'L').replace(/\u0142/g, 'l')
+    .replace(/\u2022/g, '*')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E\n\u0001]/g, ' ');
+}
+const clean = s => fold(String(s || '').replace(/\u0001/g, '')).replace(/\s+/g, ' ').trim().slice(0, 60);
+function hashId(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+const dirOf = p => { const i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i + 1); };
+function safeDecode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+function resolvePath(base, rel) {
+  rel = safeDecode(String(rel || '').split('#')[0]);
+  const out = [];
+  for (const p of (base + rel).split('/')) {
+    if (p === '..') out.pop(); else if (p !== '.' && p !== '') out.push(p);
+  }
+  return out.join('/');
+}
+const fragOf = h => { const i = String(h || '').indexOf('#'); return i < 0 ? '' : safeDecode(h.slice(i + 1)); };
+const parseXML = s => new DOMParser().parseFromString(s, 'application/xml');
+function parseDoc(s) {
+  let d = new DOMParser().parseFromString(s, 'application/xhtml+xml');
+  if (d.getElementsByTagName('parsererror').length) d = new DOMParser().parseFromString(s, 'text/html');
+  return d;
+}
+const byTag = (el, name) => Array.from(el.getElementsByTagNameNS('*', name));
+
+const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'section', 'article', 'br', 'tr', 'dt', 'dd', 'pre', 'hr', 'figcaption', 'header', 'footer', 'aside', 'table', 'ul', 'ol', 'body', 'nav']);
+const SKIP = new Set(['script', 'style', 'head', 'title', 'svg', 'math', 'noscript', 'rt', 'rp', 'template']);
+
+// Walk the DOM: block elements become paragraph breaks ('\n'); TOC targets
+// become \u0001<index>\u0001 marker tokens so we can find their word offsets.
+function extract(root, markers) {
+  const out = [];
+  (function walk(n) {
+    if (n.nodeType === 3) { out.push(n.nodeValue.replace(/[\r\n\t\f\v]+/g, ' ')); return; }
+    if (n.nodeType !== 1) return;
+    const tag = (n.localName || '').toLowerCase();
+    if (SKIP.has(tag)) return;
+    const mk = markers.get(n);
+    if (mk) for (const c of mk) out.push(' \u0001' + c + '\u0001 ');
+    const block = BLOCK.has(tag);
+    if (block) out.push('\n');
+    for (let c = n.firstChild; c; c = c.nextSibling) walk(c);
+    if (block) out.push('\n');
+  })(root);
+  return out.join('');
+}
+
+async function convertEpub(file, onProgress) {
+  const zip = await JSZip.loadAsync(file);
+  const findFile = p => {
+    const f = zip.file(p);
+    if (f) return f;
+    const lk = p.toLowerCase();
+    const k = Object.keys(zip.files).find(k => k.toLowerCase() === lk);
+    return k ? zip.file(k) : null;
+  };
+  const read = async p => { const f = findFile(p); if (!f) throw new Error('Missing ' + p + ' in EPUB'); return f.async('string'); };
+
+  const container = parseXML(await read('META-INF/container.xml'));
+  const rf = byTag(container, 'rootfile')[0];
+  if (!rf) throw new Error('Not a valid EPUB (no rootfile)');
+  const opfPath = rf.getAttribute('full-path');
+  const opf = parseXML(await read(opfPath));
+  const base = dirOf(opfPath);
+  if (byTag(opf, 'encryption').length || findFile('META-INF/encryption.xml')) log('  Warning: this EPUB may be DRM-protected; text may be unreadable.');
+  const title = clean((byTag(opf, 'title')[0] || {}).textContent || file.name.replace(/\.epub$/i, '')) || 'Untitled';
+  const author = clean((byTag(opf, 'creator')[0] || {}).textContent || '');
+
+  const manifest = {};
+  let navHref = null, ncxHref = null;
+  for (const it of byTag(opf, 'item')) {
+    const id = it.getAttribute('id'), href = resolvePath(base, it.getAttribute('href'));
+    const mt = it.getAttribute('media-type') || '', props = it.getAttribute('properties') || '';
+    manifest[id] = { href, mt };
+    if (/\bnav\b/.test(props)) navHref = href;
+    if (mt === 'application/x-dtbncx+xml' && !ncxHref) ncxHref = href;
+  }
+  const spineEl = byTag(opf, 'spine')[0];
+  const tocId = spineEl && spineEl.getAttribute('toc');
+  if (tocId && manifest[tocId]) ncxHref = manifest[tocId].href;
+  const spine = byTag(opf, 'itemref')
+    .filter(r => r.getAttribute('linear') !== 'no')
+    .map(r => manifest[r.getAttribute('idref')])
+    .filter(m => m && /html|xml/.test(m.mt))
+    .map(m => m.href);
+
+  // Table of contents: EPUB3 nav first, then EPUB2 NCX.
+  let toc = [];
+  if (navHref) {
+    try {
+      const nav = parseDoc(await read(navHref));
+      const navs = byTag(nav, 'nav');
+      const tn = navs.find(n => ((n.getAttributeNS && n.getAttributeNS('http://www.idpf.org/2007/ops', 'type')) || n.getAttribute('epub:type') || '').includes('toc')) || navs[0];
+      if (tn) for (const a of byTag(tn, 'a')) {
+        const h = a.getAttribute('href');
+        if (h) toc.push({ href: resolvePath(dirOf(navHref), h), frag: fragOf(h), title: clean(a.textContent) });
+      }
+    } catch (e) { console.warn(e); }
+  }
+  if (!toc.length && ncxHref) {
+    try {
+      const ncx = parseXML(await read(ncxHref));
+      for (const np of byTag(ncx, 'navPoint')) {
+        const lab = byTag(np, 'text')[0], c = byTag(np, 'content')[0];
+        if (!c) continue;
+        const h = c.getAttribute('src');
+        toc.push({ href: resolvePath(dirOf(ncxHref), h), frag: fragOf(h), title: clean(lab ? lab.textContent : '') });
+      }
+    } catch (e) { console.warn(e); }
+  }
+  toc.forEach((t, i) => { t.idx = i; });
+  const tocWord = new Array(toc.length).fill(-1);
+
+  const paras = [], fallback = [];
+  let wc = 0;
+  for (let si = 0; si < spine.length; si++) {
+    const href = spine[si];
+    const f = findFile(href);
+    if (!f) continue;
+    const doc = parseDoc(await f.async('string'));
+    const root = doc.body || byTag(doc, 'body')[0] || doc.documentElement;
+    const markers = new Map();
+    const add = (el, i) => { if (!markers.has(el)) markers.set(el, []); markers.get(el).push(i); };
+    for (const t of toc) {
+      if (t.href !== href) continue;
+      let el = null;
+      if (t.frag) {
+        el = doc.getElementById(t.frag);
+        if (!el) { try { const q = t.frag.replace(/["\\]/g, '\\$&'); el = doc.querySelector('[id="' + q + '"],[name="' + q + '"]'); } catch (e) {} }
+      }
+      add(el || root, t.idx);
+    }
+    const startWc = wc;
+    const text = fold(extract(root, markers));
+    for (const line of text.split('\n')) {
+      const words = [];
+      for (const tk of line.split(/[ \t\r]+/)) {
+        if (!tk) continue;
+        const m = /^\u0001(\d+)\u0001$/.exec(tk);
+        if (m) { const i = +m[1]; if (tocWord[i] < 0) tocWord[i] = wc + words.length; continue; }
+        const w = tk.replace(/\u0001\d*\u0001?/g, '');
+        if (w) words.push(w);
+      }
+      if (words.length) { paras.push(words.join(' ')); wc += words.length; }
+    }
+    if (wc - startWc >= 40) {
+      const h = byTag(root, 'h1')[0] || byTag(root, 'h2')[0] || byTag(root, 'h3')[0];
+      fallback.push({ title: (h && clean(h.textContent)) || 'Section ' + (fallback.length + 1), word: startWc });
+    }
+    if (onProgress) onProgress((si + 1) / spine.length);
+  }
+
+  let chapters = toc
+    .map((t, i) => ({ title: t.title, word: tocWord[i] }))
+    .filter(c => c.word >= 0 && c.word < wc)
+    .sort((a, b) => a.word - b.word)
+    .filter((c, i, arr) => i === 0 || c.word !== arr[i - 1].word);
+  if (!chapters.length) chapters = fallback;
+  chapters.forEach((c, i) => { if (!c.title) c.title = 'Chapter ' + (i + 1); });
+  if (chapters.length && chapters[0].word > 20) chapters.unshift({ title: 'Start', word: 0 });
+  return { title, author, text: paras.join('\n'), words: wc, chapters };
+}
+
+async function convertTxt(file) {
+  let s = (await file.text()).replace(/\r\n?/g, '\n').replace(/\u0001/g, '');
+  const parts = /\n[ \t]*\n/.test(s) ? s.split(/\n[ \t]*\n+/) : s.split('\n');
+  const paras = [], chapters = [];
+  let wc = 0;
+  for (const p of parts) {
+    const words = fold(p.replace(/\n/g, ' ')).split(/[ \t]+/).filter(Boolean);
+    if (!words.length) continue;
+    const line = words.join(' ');
+    if (words.length <= 10 && /^(chapter|book|part|prologue|epilogue)\b/i.test(line)) chapters.push({ title: line.slice(0, 60), word: wc });
+    paras.push(line);
+    wc += words.length;
+  }
+  if (chapters.length && chapters[0].word > 20) chapters.unshift({ title: 'Start', word: 0 });
+  return { title: clean(file.name.replace(/\.txt$/i, '')) || 'Untitled', author: '', text: paras.join('\n'), words: wc, chapters };
+}
+
+function upload(id, kind, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append('file', blob, id + '.' + kind);
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/upload?id=' + id + '&kind=' + kind + '&size=' + blob.size);
+    x.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    x.onload = () => (x.status === 200 ? resolve() : reject(new Error(x.responseText || 'HTTP ' + x.status)));
+    x.onerror = () => reject(new Error('Network error - is your phone still on the reader\'s Wi-Fi?'));
+    x.send(fd);
+  });
+}
+
+$('go').onclick = async () => {
+  const files = Array.from($('files').files);
+  if (!files.length) { alert('Choose an EPUB or TXT file first.'); return; }
+  $('go').disabled = true;
+  logEl.textContent = '';
+  $('prog').style.display = 'block';
+  const pb = $('pb');
+  for (const f of files) {
+    try {
+      pb.value = 0;
+      log('Converting ' + f.name + ' ...');
+      const bk = /\.txt$/i.test(f.name) ? await convertTxt(f) : await convertEpub(f, p => { pb.value = p * 40; });
+      if (!bk.words) throw new Error('No readable text found');
+      if (bk.text.length > INFO.maxBook) throw new Error('Too big: ' + fmtBytes(bk.text.length) + ' of text (max ' + fmtBytes(INFO.maxBook) + ')');
+      const id = hashId(bk.title + '|' + bk.author);
+      log('  ' + bk.title + (bk.author ? ' by ' + bk.author : '') + ': ' + bk.words.toLocaleString() + ' words, ' + bk.chapters.length + ' chapters, ' + fmtBytes(bk.text.length) + ' (about ' + Math.round(bk.words / 300) + ' min at 300 wpm)');
+      await upload(id, 'txt', new Blob([bk.text], { type: 'text/plain' }), p => { pb.value = 40 + p * 58; });
+      const meta = { title: bk.title, author: bk.author, words: bk.words, chapters: bk.chapters.map(c => [c.title, c.word]) };
+      await upload(id, 'json', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+      pb.value = 100;
+      log('  Uploaded.');
+    } catch (e) {
+      log('  Failed: ' + e.message);
+    }
+  }
+  $('go').disabled = false;
+  refresh();
+};
+
+async function saveWifi(ssid, pass) {
+  try {
+    const r = await fetch('/api/wifi', { method: 'POST', body: new URLSearchParams({ ssid, pass }) });
+    $('wifimsg').textContent = await r.text();
+  } catch (e) { $('wifimsg').textContent = 'Failed: ' + e.message; }
+}
+$('savewifi').onclick = () => saveWifi($('ssid').value.trim(), $('pass').value);
+$('forget').onclick = () => { $('ssid').value = ''; $('pass').value = ''; saveWifi('', ''); };
+
+refresh();
+</script>
+</body>
+</html>
