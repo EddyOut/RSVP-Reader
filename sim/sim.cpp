@@ -21,6 +21,8 @@ bool simPlaying();
 const char* simListTitle();
 int simRowCount();
 int simRowTop(const char* prefix);
+const char* simSelLabel();
+int simMaxScroll();
 
 // --- simulated hardware ------------------------------------------------------
 static uint32_t simMs = 5000;
@@ -390,10 +392,7 @@ int main(int argc, char** argv) {
     tapRow("About");
     check(onList("About"), "About opens");
     shot("23_about");
-    drag(160, 150, 160, 30, 250);
-    shot("24_about_2");
-    drag(160, 150, 160, 30, 250); drag(160, 150, 160, 30, 250);
-    shot("25_about_3");
+    check(simMaxScroll() == 0 && simRowCount() == 7, "About fits on one screen (%d rows)", simRowCount());
     tap(30, 12);                                   // < Back
     check(onList("Device settings"), "< Back from About returns to Device settings");
     tapHome();
@@ -401,6 +400,10 @@ int main(int argc, char** argv) {
     toMenu();
     tapRow("Stats");
     shot("26_stats");
+    press(B);
+    check(simRowTop("Reset stats") >= 26 && simRowTop("Reset stats") + ROW_PX <= 170 && simSelLabel() == std::string("Reset stats"), "bottom button skips the read-only Stats rows and lands on Reset stats");
+    press(B);
+    check(simRowTop("Words read") == 26, "pressing it again brings the top of Stats back");
     toMenu();
     tapRow("Library");
     tapRow("A Field Guide");
