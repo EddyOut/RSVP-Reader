@@ -29,7 +29,13 @@ void loadSettings() {
   prefs.begin("rsvp", false);
   settings.wpm = constrain(prefs.getUShort("wpm", WPM_DEFAULT), WPM_MIN, WPM_MAX);
   settings.fontSize = min<uint8_t>(prefs.getUChar("font", 1), 2);
-  settings.sleepIdx = min<uint8_t>(prefs.getUChar("sleep", 2), 5);
+  settings.sleepIdx = min<uint8_t>(prefs.getUChar("sleep", 5), 5);
+  // One-time change: set auto-sleep to Never so setup is not interrupted.
+  if (!prefs.getBool("sleepv2", false)) {
+    settings.sleepIdx = 5;  // Never
+    prefs.putUChar("sleep", settings.sleepIdx);
+    prefs.putBool("sleepv2", true);
+  }
   settings.brightIdx = min<uint8_t>(prefs.getUChar("bright", 3), 3);
   settings.flip = prefs.getBool("flip", false);
   settings.swapButtons = prefs.getBool("swap", false);

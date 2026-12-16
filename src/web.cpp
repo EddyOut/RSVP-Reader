@@ -1,6 +1,7 @@
 // Wi-Fi upload mode: joins the saved network or opens the "RSVP-Reader" hotspot,
 // then serves the upload page (web/index.html, embedded gzipped at build time).
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <LittleFS.h>
@@ -19,6 +20,29 @@ static String upTmp, upFinal, upErr, upKind, upId;
 static const size_t UPBUF = 16384;
 static uint8_t* upBuf = nullptr;
 static size_t upBufN = 0;
+
+
+static volatile uint32_t staJoins = 0, staLeaves = 0, probeReqs = 0;
+static volatile int lastLeaveReason = -1;
+static uint32_t apStartedAt = 0;
+
+static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  switch (event) {
+    case ARDUINO_EVENT_WIFI_AP_STACONNECTED: staJoins++; break;
+    case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
+      staLeaves++;
+      lastLeaveReason = 0;
+      break;
+    default: break;
+  }
+}
+
+uint32_t webStaJoins() { return staJoins; }
+uint32_t webStaLeaves() { return staLeaves; }
+uint32_t webProbeReqs() { return probeReqs; }
+int webLastLeaveReason() { return lastLeaveReason; }
+uint32_t webApAgeSec() { return apStartedAt ? (millis() - apStartedAt) / 1000 : 0; }
+int webStaCount() { return apMode ? WiFi.softAPgetStationNum() : 0; }
 
 String webIP() { return ipStr; }
 bool webIsAP() { return apMode; }
@@ -162,6 +186,10 @@ static void handleWifi() {
 
 bool webStart() {
   WiFi.persistent(false);
+  static bool eventsHooked = false;
+  if (!eventsHooked) { WiFi.onEvent(onWifiEvent); eventsHooked = true; }
+  staJoins = staLeaves = probeReqs = 0;
+  lastLeaveReason = -1;
   apMode = true;
   if (settings.wifiSsid.length()) {
     WiFi.mode(WIFI_STA);
@@ -174,11 +202,23 @@ bool webStart() {
     }
   }
   if (apMode) {
-    WiFi.disconnect(true);
+    // ESP32-S3: an abrupt mode switch, or starting the AP right after a STA
+    // disconnect, can leave the hotspot visible but unable to accept clients.
+    // Use clean transitions with delays, and channel 6.
+    WiFi.mode(WIFI_OFF);
+    delay(500);
     WiFi.mode(WIFI_AP);
-    WiFi.softAP(AP_SSID);
-    delay(200);
+    delay(500);
+    IPAddress apIP(192, 168, 4, 1);
+    WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
+    bool ok = WiFi.softAP(AP_SSID, nullptr, 6, 0, 4);
+    delay(300);
     ipStr = WiFi.softAPIP().toString();
+    if (!ok) ipStr += " (hotspot failed)";
+    apStartedAt = millis();
+    WiFi.setSleep(false);
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
   }
   MDNS.begin(MDNS_NAME);
   MDNS.addService("http", "tcp", 80);

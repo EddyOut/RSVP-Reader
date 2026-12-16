@@ -21,6 +21,9 @@ input[type=file]{margin-bottom:8px;max-width:100%}
 .row .t{flex:1;min-width:0}
 .row .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 progress{width:100%;height:14px}
+#okflash{display:none;margin:10px 0;padding:12px;border-radius:8px;background:#163d22;color:#b6ffc8;font-weight:700;font-size:18px;text-align:center}
+#okflash.on{display:block;animation:flashok 0.7s ease-in-out 6}
+@keyframes flashok{0%,100%{opacity:1}50%{opacity:.15}}
 #log{white-space:pre-wrap;font-size:13px;color:#bbb;margin-top:8px}
 </style>
 </head>
@@ -33,6 +36,7 @@ progress{width:100%;height:14px}
   <input type="file" id="files" accept=".epub,.txt,application/epub+zip,text/plain" multiple>
   <p class="muted">DRM-free EPUB or plain .txt. The book is converted here in your browser; only clean text and the chapter list are sent to the reader.</p>
   <button id="go">Convert &amp; upload</button>
+  <div id="okflash"></div>
   <div id="prog" style="display:none;margin-top:10px"><progress id="pb" max="100" value="0"></progress></div>
   <div id="log"></div>
 </div>
@@ -44,7 +48,8 @@ progress{width:100%;height:14px}
 <div class="card">
   <p class="muted">Optional. Next time you start Wi-Fi upload, the reader joins this network first instead of making its own "RSVP-Reader" hotspot.</p>
   <label>Network name<input type="text" id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-  <label>Password<input type="password" id="pass"></label>
+  <label>Password<input type="password" id="pass" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label class="muted" style="display:flex;align-items:center;gap:8px;margin:-4px 0 10px"><input type="checkbox" id="showpass"> Show password</label>
   <button id="savewifi">Save Wi-Fi</button> <button class="sec" id="forget">Forget</button>
   <div id="wifimsg" class="muted" style="margin-top:8px"></div>
 </div>
@@ -325,6 +330,11 @@ $('go').onclick = async () => {
       await upload(id, 'json', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
       pb.value = 100;
       log('  Uploaded.');
+      const ok = $('okflash');
+      ok.textContent = 'Upload successful: ' + bk.title;
+      ok.classList.remove('on');
+      void ok.offsetWidth;
+      ok.classList.add('on');
     } catch (e) {
       log('  Failed: ' + e.message);
     }
@@ -339,6 +349,7 @@ async function saveWifi(ssid, pass) {
     $('wifimsg').textContent = await r.text();
   } catch (e) { $('wifimsg').textContent = 'Failed: ' + e.message; }
 }
+$('showpass').onchange = () => { $('pass').type = $('showpass').checked ? 'text' : 'password'; };
 $('savewifi').onclick = () => saveWifi($('ssid').value.trim(), $('pass').value);
 $('forget').onclick = () => { $('ssid').value = ''; $('pass').value = ''; saveWifi('', ''); };
 

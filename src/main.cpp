@@ -585,7 +585,7 @@ static void goReader() { screen = SCR_READER; dirty = true; }
 
 static void renderList() {
   canvas.fillScreen(C_BG);
-  drawButton(2, 2, 52, 22, "< Back", C_BTN);
+  if (listKind != L_MAIN) drawButton(2, 2, 52, 22, "< Back", C_BTN);
   canvas.setFont(F_TEXT);
   canvas.setTextColor(C_ACC);
   canvas.setTextDatum(textdatum_t::middle_center);
@@ -621,8 +621,8 @@ static void enterSleep();
 static void enterTouchTest() { screen = SCR_TOUCHTEST; lastTX = lastTY = -1; dirty = true; }
 
 static void listBack() {
-  if (listKind == L_MAIN) { if (book.loaded) goReader(); }
-  else openList(L_MAIN);
+  if (listKind == L_MAIN) return;  // the menu is home; don't drop back into the book
+  openList(L_MAIN);
 }
 
 // x = touch x, or -1 for a button press
@@ -633,6 +633,7 @@ static void listActivate(int idx, int x) {
   if (id == 0) { dirty = true; return; }
   switch (listKind) {
     case L_MAIN:
+      if (id != M_SLEEP) pendingConfirm = -1;
       switch (id) {
         case M_CONT: goReader(); break;
         case M_LIB: openList(L_LIBRARY); break;
@@ -641,7 +642,10 @@ static void listActivate(int idx, int x) {
         case M_WIFI: enterWifi(); break;
         case M_SET: openList(L_SETTINGS); break;
         case M_STATS: openList(L_STATS); break;
-        case M_SLEEP: enterSleep(); break;
+        case M_SLEEP:
+          if (pendingConfirm == M_SLEEP) { pendingConfirm = -1; enterSleep(); }
+          else { pendingConfirm = M_SLEEP; toast("Tap Sleep now again to sleep", 2500); }
+          break;
       }
       return;
     case L_LIBRARY: {
@@ -737,7 +741,11 @@ static void listEvent(const Event& e) {
       if (listKind == L_BOOKMARKS) listActivate(sel, SCREEN_W - 1);
       break;
     case EV_TAP:
-      if (e.y < HEADER_H) { if (e.x < 70) listBack(); break; }
+    case EV_HOLD:
+      // Any touch on the top bar goes back. The drawn "< Back" button is small
+      // and sits at the left edge, and a mirrored touch X would otherwise miss it.
+      if (e.y < HEADER_H) { listBack(); break; }
+      if (e.t == EV_HOLD) break;
       listActivate(topRow + (e.y - HEADER_H - 2) / ROW_H, e.x);
       break;
     case EV_SW_UP:
@@ -765,10 +773,15 @@ static void readerEvent(const Event& e) {
     case EV_B_SHORT: rewindSentence(); break;
     case EV_B_LONG: stopPlay(); openList(L_MAIN); break;
     case EV_TAP:
-      if (playing) { stopPlay(); break; }
-      if (e.y < 30 && e.x < 72) openList(L_MAIN);
-      else if (e.y < 30 && e.x >= SCREEN_W - 120 && e.x < SCREEN_W - 36) addBookmark();
-      else startPlay();
+      // A tap must not pause reading. Stray touch reports were stopping playback,
+      // and a tap while paused no longer resumes it. Use the KEY button to pause.
+      if (playing) break;
+      // While paused, a tap stays paused. Tapping the top bar opens the menu,
+      // except the + Bookmark button on the right.
+      if (e.y < 30) {
+        if (e.x >= SCREEN_W - 120 && e.x < SCREEN_W - 36) addBookmark();
+        else openList(L_MAIN);
+      }
       break;
     case EV_HOLD: addBookmark(); break;
     case EV_SW_UP: changeWpm(WPM_STEP); break;
@@ -808,7 +821,15 @@ static void renderWifiStatus(const char* status) {
       canvas.drawString(fitText(webLastEvent(), SCREEN_W - 10), SCREEN_W / 2, 122);
     }
     canvas.setTextColor(C_DIM);
-    canvas.drawString("Tap or press a button when done", SCREEN_W / 2, 150);
+    canvas.drawString("Hold a button when done", SCREEN_W / 2, 150);
+    if (webIsAP()) {
+      char d[96];
+      snprintf(d, sizeof d, "on %lus  phones %d  joined %lu  left %lu  reason %d",
+               (unsigned long)webApAgeSec(), webStaCount(),
+               (unsigned long)webStaJoins(), (unsigned long)webStaLeaves(),
+               webLastLeaveReason());
+      canvas.drawString(d, SCREEN_W / 2, 132);
+    }
   }
   canvas.pushSprite(0, 0);
 }
@@ -951,12 +972,9 @@ void setup() {
   touchOK = touchBegin();
   if (!storageBegin()) toast("Storage error", 3000);
 
-  if (settings.lastBook.length() && bookExists(settings.lastBook) && openBook(settings.lastBook)) {
-    goReader();
-  } else {
-    openList(L_MAIN);
-    if (lib.empty()) toast("Add a book with Wi-Fi upload", 3000);
-  }
+  if (settings.lastBook.length() && bookExists(settings.lastBook)) openBook(settings.lastBook);
+  openList(L_MAIN);
+  if (lib.empty()) toast("Add a book with Wi-Fi upload", 3000);
   lastInput = millis();
 }
 
@@ -971,7 +989,11 @@ void loop() {
     switch (screen) {
       case SCR_READER: readerEvent(e); break;
       case SCR_LIST: listEvent(e); break;
-      case SCR_WIFI: exitWifi(); break;
+      case SCR_WIFI:
+        // A tap or short press used to stop the hotspot. Ignore those so the
+        // network stays up while a phone is trying to join. Hold a button to leave.
+        if (e.t == EV_A_LONG || e.t == EV_B_LONG) exitWifi();
+        break;
       case SCR_TOUCHTEST:
         if (e.t == EV_A_SHORT || e.t == EV_B_SHORT || e.t == EV_A_LONG || e.t == EV_B_LONG) openList(L_SETTINGS);
         else dirty = true;
@@ -983,6 +1005,16 @@ void loop() {
   if (screen == SCR_WIFI) {
     webLoop();
     if (webEventCount() != lastWebEv) { lastWebEv = webEventCount(); dirty = true; }
+    static uint32_t wifiUi = 0;
+    static int wifiSta = -1;
+    static uint32_t wifiJoins = 0, wifiLeaves = 0;
+    if (millis() - wifiUi > 1000 || webStaCount() != wifiSta || webStaJoins() != wifiJoins || webStaLeaves() != wifiLeaves) {
+      wifiUi = millis();
+      wifiSta = webStaCount();
+      wifiJoins = webStaJoins();
+      wifiLeaves = webStaLeaves();
+      dirty = true;
+    }
     lastInput = millis();  // never auto-sleep during uploads
   }
 

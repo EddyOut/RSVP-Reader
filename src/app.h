@@ -63,6 +63,12 @@ String webIP();
 bool webIsAP();
 uint32_t webEventCount();
 String webLastEvent();
+uint32_t webStaJoins();
+uint32_t webStaLeaves();
+uint32_t webProbeReqs();
+int webLastLeaveReason();
+uint32_t webApAgeSec();
+int webStaCount();
 
 // touch.cpp
 bool touchBegin();
