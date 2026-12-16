@@ -4,26 +4,30 @@ A printed case for the reader: LilyGO T-Display-S3 **Touch** plus a 1S LiPo. It 
 
 - The whole display and the touch margin around it stay open, including the home key.
 - Both buttons press through flexures in the bezel.
-- A slide-on cover closes over the face for the pocket. While you read, it stows on the back.
+- A cover closes over the face for the pocket. While you read, it stows on the back. It has no hinge. It slides off the USB end, turns over in your hand, and slides onto the back grooves.
 
 | | |
 |---|---|
 | ![Reading](images/reading.png) | ![Pocket](images/pocket.png) |
 | ![Exploded](images/exploded.png) | ![Section](images/section.png) |
 
+Moving the cover from the back to the face:
+
+![Cover: off the USB end, over, and on](images/cover.png)
+
 | | |
 |---|---|
-| Outside | 35.9 x 64.7 x 21.7 mm (22.9 mm with the cover on), with the default 8 mm cell |
+| Outside | 36.8 x 64.7 x 21.7 mm (22.9 mm with the cover on), with the default 8 x 30 x 42 mm cell |
 | Parts | body, cradle, lid, cover; all four fit one A1 mini plate |
-| Hardware | 4 x M2 x 8 countersunk screws, optional 25 x 40 mm piece of 0.5 mm foam |
-| Filament | about 26 g PETG (upper bound, solid model) |
+| Hardware | 4 x M2 x 8 countersunk screws, a strip of thin double-sided tape |
+| Filament | about 26 g, PETG and PLA (upper bound, solid model) |
 | Supports | none |
 
 ## Before you print
 
-1. **Check your battery.** The default is the common 1000 mAh "802540" cell: 8 x 25 x 40 mm with a 1.25 mm two-pin plug. If yours is different, set `BATT_T`, `BATT_W` and `BATT_L` at the top of `rsvp_case.py` and rebuild (see below). Every millimetre of cell thickness adds a millimetre to the case. The bay takes cells up to 26 mm wide and about 42 mm long.
-2. **Measure one height.** With calipers, measure from the top of the glass to the back of the PCB, at a spot with no components. The model assumes **7.8 mm** (`GLASS_TOP_ABOVE_PCB_BACK`). LilyGO publishes the board and the touch glass as separate models, so this is the one stack dimension that is derived rather than read directly. The bezel, button stems and USB opening all key off it.
-3. **Print `rsvp_case_fitcheck.3mf` first.** It is the front 5 mm of the body: the bezel, the glass pocket and both buttons. It takes under 3 g. Press the board into it face down and check three things: the glass seats flat with no rock, the opening frames the display evenly, and each button clicks with a light press. If the buttons feel dead or need a hard push, the stack height differs from 7.8 mm. Adjust `GLASS_TOP_ABOVE_PCB_BACK` and rebuild.
+1. **Caliper the battery.** The default is the 1000 mAh "803040" cell: 8 x 30 x 42 mm with a 60 to 70 mm lead and a 1.25 mm two-pin plug. Pouch cells often run a few tenths over nominal, so measure the thickness at the thickest point and the width across the tape. The bay allows 0.3 mm each side, 0.4 mm on top for swelling, and 0.4 mm at the far end. If your cell is larger, set `BATT_T`, `BATT_W` and `BATT_L` at the top of `rsvp_case.py` and rebuild (see below). The case width and thickness follow. Every millimetre of cell thickness adds a millimetre to the case, and the cell can be up to 42 mm long without making the case longer.
+2. **Measure one height.** With calipers, measure from the top of the glass to the back of the PCB, at a spot with no components. The model assumes **7.8 mm** (`GLASS_TOP_ABOVE_PCB_BACK`). LilyGO publishes the board and the touch glass as separate models, so this is the one stack dimension that is derived rather than read directly. The bezel, button stems and USB opening all key off it. Also measure the glass width. The listing says 31 mm and LilyGO's model 32.0 mm, and the pocket allows 0.15 mm a side (`GLASS_W`, `FIT`).
+3. **Print `rsvp_case_fitcheck.3mf` first.** It is the front 5 mm of the body: the bezel, the glass pocket and both buttons. It takes about 3 g. Press the board into it face down and check three things: the glass seats flat with no rock, the opening frames the display evenly, and each button clicks with a light press. If the buttons feel dead or need a hard push, the stack height differs from 7.8 mm. Adjust `GLASS_TOP_ABOVE_PCB_BACK` and rebuild.
 4. **No pin headers.** The case assumes the header holes along the long edges are empty.
 
 ## Printing (Bambu Studio, A1 mini)
@@ -34,21 +38,22 @@ Open `print/rsvp_case_all_parts.3mf` for the full set on one plate, or each part
 |---|---|---|---|
 | Body | bezel face | PETG | 0.16 mm layers, 4 walls, 20% gyroid |
 | Cover | outer face | PETG | 0.20 mm, 3 walls, 20% gyroid |
-| Cradle | rail tops | PETG or PLA | 0.20 mm, 3 walls, 25%; the shelf bridges 27 mm |
+| Cradle | wall tops | PLA | 0.20 mm, 3 walls, 25%; the shelf bridges 31 mm |
 | Lid | outer face | PETG or PLA | 0.20 mm, 3 walls, 20% |
 
 - Use the **textured PEI plate**. The bezel prints face down, so the plate's texture becomes the front finish. The button marks are engraved into that face: a dot on KEY, a ring on BOOT.
 - **Print the body in PETG.** Each button is a 0.7 mm cantilever cut into the bezel. In PETG the root stress per press is about 17 MPa. In PLA it is about 30 MPa, close to its fatigue limit, so the flexures would eventually crack at the root. PETG also takes pocket knocks and a hot car better.
-- No supports and no brim are needed. If the cradle's rails lift at the corners, add a 3 mm brim to that part only.
+- **Print the cradle in PLA.** Its shelf is a 31 mm bridge, printed after the walls on either side of the cell. PLA spans that cleanly, and PETG tends to sag. A sag faces the cell, so lay a straightedge across the shelf. A droop of more than 0.3 mm eats the swelling allowance.
+- No supports and no brim are needed. If the cradle lifts at the corners, add a 3 mm brim to that part only.
 
 ## Assembly
 
 1. **Battery to board.** Plug the cell into the board's battery socket. Check the red wire against the + mark first (see the main README).
 2. **Board into body.** Put the USB end in first, tilted, so the USB-C nose slides into its opening in the end wall. Then lay the glass down into the bezel pocket. It should sit flat.
 3. **Cradle.** Lower it in from the back. Its rails land on the glass overhang beside the PCB, the crossbar bridges the two connectors at the USB end, and two posts sit behind the switches.
-4. **Cell.** Lay it on the shelf with the lead end toward the USB end. Tuck the slack wire into the space above the connectors. A 0.5 mm foam pad on top of the cell is optional.
-5. **Lid.** Its locating ring presses down on the cradle rails, clamping the glass edge against the bezel. Drive the four M2 x 8 countersunk screws until snug, then stop. Thread-forming screws for plastic are ideal. Plain M2 machine screws also cut a thread in the 1.7 mm pilot holes.
-6. **Cover.** Slide it on from the USB end until it clicks. To read, slide it off and onto the back, where it clicks the same way.
+4. **Cell.** Put a strip of thin double-sided tape on the shelf and lay the cell in its bay, lead end toward the USB end. The plug's wires rise through the gap at the USB end of the shelf. Fold the spare lead into the space in front of the cell, on either side of the centre stop. Keep it below the top of the cradle walls, or the lid will pinch it.
+5. **Lid.** Its locating ring presses down on the cradle, clamping the glass edge against the bezel. Drive the four M2 x 8 countersunk screws until snug, then stop. Thread-forming screws for plastic are ideal. Plain M2 machine screws also cut a thread in the 1.7 mm pilot holes.
+6. **Cover.** Slide it on over the face from the USB end until it clicks. To read, slide it off the USB end, turn it over, and slide it onto the back from the same end, where it clicks the same way.
 
 RST is behind the small hole in the side wall, near the USB end. To force download mode, hold BOOT and push a paper clip into that hole.
 
@@ -59,8 +64,8 @@ RST is behind the small hole in the side wall, near the USB end. To force downlo
 - **Pocket protection.**
   - Keys and coins: the cover leaves a 0.8 mm air gap over the glass.
   - Pocket pressure: the cover has relief pockets over the flexures, so pressure on it lands on the bezel and never presses KEY. KEY wakes the reader from deep sleep, so pocket presses would drain the battery.
-- **Battery.** The cell rests on a shelf 0.6 mm above the tallest component under it, with 0.4 mm of headroom for swelling. The lid presses the cradle, never the cell.
-- **Cover.** It runs in 45-degree dovetail grooves on both long sides, front and back. A small bump near the USB end of each groove gives the detent. The lip only rides that bump during the last few millimetres of travel, so it does not wear.
+- **Battery.** The cell sits in its own bay in the cradle: a shelf 0.6 mm above the tallest component under it, walls on both long sides, a stop wall at the far end, and a centre stop at the lead end. Above it there is 0.4 mm of headroom for swelling. The lid's ring presses the cradle walls, never the cell. Above the board the case is 0.9 mm wider than the glass needs, to make room for those walls beside a 30 mm cell. The case width is computed from `BATT_W`.
+- **Cover.** It is a separate part, not a hinged one. It runs in 45-degree dovetail grooves on both long sides, near the face and near the back. Both pairs of grooves have the same profile, so the cover fits either face. It always enters and leaves at the USB end, and it is clear of the case before it turns over. A small bump near the USB end of each groove gives the detent. The lip only rides that bump during the last few millimetres of travel, so it does not wear.
 
 ## Changing the design
 
@@ -75,7 +80,8 @@ This writes `print/*.3mf` (oriented for printing) and `print/*.step` (in assembl
 
 | Constant | Default | Effect |
 |---|---|---|
-| `BATT_T`, `BATT_W`, `BATT_L` | 8.0, 25.0, 40.0 | Cell size; case thickness follows `BATT_T` |
+| `BATT_T`, `BATT_W`, `BATT_L` | 8.0, 30.0, 42.0 | Cell size; case thickness follows `BATT_T`, width follows `BATT_W` |
+| `BATT_SIDE`, `BATT_SPARE` | 0.3, 0.4 | Clearance beside and above the cell |
 | `GLASS_TOP_ABOVE_PCB_BACK` | 7.78 | Measured stack height (see above) |
 | `FIT` | 0.15 | Clearance around the glass |
 | `STEM_GAP` | 0.15 | Button stem to plunger at rest; lower for a lighter press |

@@ -72,14 +72,19 @@ BACK_PARTS_MAX_Z = 2.00                  # tallest part under the battery shelf 
 RST = (10.3, 0.9, 13.2)                  # side switch: y, z, tip x
 
 # ---------------------------------------------------------------------------
-# Battery. Default: the common 1000 mAh "802540" cell (8 x 25 x 40) sold with a
-# 1.25 mm two-pin plug. Change these three numbers for your cell; the shelf,
-# bay, lid height and screw bosses all follow.
+# Battery. Default: the 1000 mAh "803040" cell (8 x 30 x 42, lead and 1.25 mm
+# two-pin plug at one end) that the reader is built with. Change these three
+# numbers to your calipered cell; the bay, case width, lid height and screw
+# bosses all follow. The lead end faces the USB end, where the spare lead
+# folds into the bay in front of the cell.
 # ---------------------------------------------------------------------------
 BATT_T = 8.0
-BATT_W = 25.0
-BATT_L = 40.0
-BATT_SPARE = 0.4        # swelling / foam allowance above the cell
+BATT_W = 30.0
+BATT_L = 42.0
+BATT_SPARE = 0.4        # swelling allowance above the cell
+BATT_SIDE = 0.3         # clearance each side of the cell
+BAY_WALL = 1.0          # cradle side walls beside the cell
+BAY_GAP = 0.3           # cradle side wall to case wall
 
 # ---------------------------------------------------------------------------
 # Case design parameters
@@ -134,10 +139,13 @@ Z_LID_IN = Z_BAY0 + BATT_T + BATT_SPARE
 Z_BACK = Z_LID_IN + LID_T
 
 GLASS_CY = GLASS_Y0 + GLASS_L / 2
-CAV_X = GLASS_W / 2 + FIT                     # 16.15
+CAV_X = GLASS_W / 2 + FIT                     # 16.15, around the glass
+# Above the board the cavity widens if the cell needs it (16.6 for a 30 mm cell).
+CAV_XB = max(CAV_X, BATT_W / 2 + BATT_SIDE + BAY_WALL + BAY_GAP)
+Z_WIDE = SHELF_Z - 0.4
 CAV_Y0 = -0.3
 CAV_Y1 = PCB_L + 0.25
-OUT_X = CAV_X + WALL
+OUT_X = CAV_XB + WALL
 OUT_Y0 = CAV_Y0 - END_WALL_USB
 OUT_Y1 = CAV_Y1 + END_WALL_FAR
 INNER_R = CORNER_R - WALL
@@ -148,11 +156,14 @@ ZC_BACK = Z_BACK - GROOVE_FROM_FACE
 RAIL_X0 = PCB_W / 2 + 0.6                    # 13.35, clear of the PCB edge
 RAIL_X1 = CAV_X - 0.3                         # 15.85
 # Bosses sit outside the board's plan silhouette, so the board drops in past them.
-BOSSES = [(sx * 14.65, y) for y in (1.3, CAV_Y1 - 0.95) for sx in (-1, 1)]
+BOSSES = [(sx * (OUT_X - 3.3), y) for y in (1.3, CAV_Y1 - 0.95) for sx in (-1, 1)]
 SPIGOT = 1.0            # lid locating ring depth; it also presses the cradle rails
 Z_BOSS0 = 4.0
 BATT_Y1 = CAV_Y1 - 4.35
 BATT_Y0 = BATT_Y1 - BATT_L
+BAY_X = BATT_W / 2 + BATT_SIDE                # cell clearance, |x|
+BAY_Y0 = 5.4                                  # bay starts just past the crossbar
+SHELF_Y0 = 10.0                               # open below this: the lead rises from the plug
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +225,8 @@ def make_body() -> cq.Workplane:
 
     # Main cavity, open at the back, starting at the glass underside.
     body = body.cut(rrect(-CAV_X, CAV_X, CAV_Y0, CAV_Y1, Z_GLASS_BOT, Z_BACK + 1, INNER_R))
+    if CAV_XB > CAV_X:
+        body = body.cut(rrect(-CAV_XB, CAV_XB, CAV_Y0, CAV_Y1, Z_WIDE, Z_BACK + 1, INNER_R))
     # Space under the bezel at the USB end (switches, USB receptacle, stems).
     body = body.cut(box(-CAV_X, CAV_X, CAV_Y0, GLASS_Y0 - FIT - 0.25, Z_PLATE_UNDER, Z_GLASS_BOT + 0.01))
 
@@ -278,7 +291,7 @@ def make_body() -> cq.Workplane:
         sy = -1 if by < 30 else 1
         body = body.union(cyl(bx, by, BOSS_R, Z_BOSS0, Z_LID_IN))
         # gusset apex buried in the wall corner
-        cx = sx * (CAV_X - INNER_R + 1.6)
+        cx = sx * (CAV_XB - INNER_R + 1.6)
         cy = (CAV_Y0 + INNER_R - 1.6) if sy < 0 else (CAV_Y1 - INNER_R + 1.6)
         g = (cq.Workplane("XY").workplane(offset=Z_BOSS0 - 3.6).center(cx, cy).circle(0.4)
              .workplane(offset=3.6).center(bx - cx, by - cy).circle(BOSS_R).loft())
@@ -299,37 +312,43 @@ def make_body() -> cq.Workplane:
 
 def make_cradle() -> cq.Workplane:
     zb = Z_GLASS_BOT
+    z_top = Z_LID_IN - SPIGOT
+    y_end = BATT_Y1 + 1.2                     # far end: battery stop wall
     parts = []
     for sx in (-1, 1):
         xa, xb = (-RAIL_X1, -RAIL_X0) if sx < 0 else (RAIL_X0, RAIL_X1)
-        rail = box(xa, xb, 3.9, CAV_Y1 - 4.15, zb, Z_LID_IN - SPIGOT)
+        rail = box(xa, xb, 3.9, y_end, zb, z_top)
         # Contact with the glass only along its straight edge; relieved elsewhere.
         rail = rail.cut(box(xa - 1, xb + 1, 0, 13.0, zb - 1, zb + 0.5))
         rail = rail.cut(box(xa - 1, xb + 1, 50.5, 70, zb - 1, zb + 0.5))
         # Crush ribs on the contact face take up print tolerance.
         for y in (16.0, 24.0, 32.0, 40.0, 48.0):
             rail = rail.union(box(xa + 0.6, xb - 0.6, y - 0.6, y + 0.6, zb - 0.25, zb + 0.01))
+        # Side wall beside the cell, out in the wider part of the case
+        wa, wb = (-(CAV_XB - BAY_GAP), -BAY_X) if sx < 0 else (BAY_X, CAV_XB - BAY_GAP)
+        rail = rail.union(box(wa, wb, 3.9, y_end, SHELF_Z, z_top))
         if sx > 0:  # paper-clip path to RST
             ry, rz, _ = RST
             rail = rail.cut(cq.Workplane("YZ").workplane(offset=xa - 1).center(ry, rz).circle(1.25).extrude(4))
-        # clear the screw bosses at the far end
-        for (bx, by) in BOSSES:
-            rail = rail.cut(cyl(bx, by, BOSS_R + 0.35, Z_BOSS0 - 4, Z_LID_IN + 1))
         parts.append(rail)
     c = parts[0].union(parts[1])
-    # Battery shelf
-    c = c.union(box(-RAIL_X1 + 0.5, RAIL_X1 - 0.5, 13.5, BATT_Y1 + 0.7, SHELF_Z, Z_BAY0))
-    c = c.union(box(-11.0, 11.0, BATT_Y1 + 0.1, BATT_Y1 + 0.7, Z_BAY0 - 0.01, Z_BAY0 + 1.7))
+    # Battery shelf, bridging the rails, and the stop wall at the far end
+    c = c.union(box(-RAIL_X1, RAIL_X1, SHELF_Y0, y_end, SHELF_Z, Z_BAY0))
+    c = c.union(box(-RAIL_X1, RAIL_X1, BATT_Y1 + BATT_SPARE, y_end, Z_BAY0 - 0.01, z_top))
+    # The bay for the cell and its folded lead
+    c = c.cut(box(-BAY_X, BAY_X, BAY_Y0, BATT_Y1 + BATT_SPARE, Z_BAY0, z_top + 1))
+    # Stop at the lead end: central, so the lead passes on either side
+    c = c.union(box(-7.0, 7.0, BATT_Y0 - 1.2, BATT_Y0 - BATT_SPARE, Z_BAY0 - 0.01, z_top))
     # Crossbar over the USB-end connectors, with posts that back up the PCB
     # behind each button so presses do not flex the board.
     c = c.union(box(-RAIL_X1, RAIL_X1, 3.9, 4.9, 3.8, 5.4))
     c = c.union(box(-12.0, 12.0, 0.4, 4.9, 3.8, 5.4))
     # legs from the crossbar to the lid ring: carry it in print and in use
     for sx in (-1, 1):
-        c = c.union(box(min(sx * 11.0, sx * 12.0), max(sx * 11.0, sx * 12.0), 0.4, 4.9, 5.39, Z_LID_IN - SPIGOT))
+        c = c.union(box(min(sx * 11.0, sx * 12.0), max(sx * 11.0, sx * 12.0), 0.4, 4.9, 5.39, z_top))
     c = c.union(cyl(SW_KEY[0], STEM_Y + 0.3, 1.5, 0.15, 3.81))
     c = c.union(cyl(SW_BOOT[0], STEM_Y + 0.3, 1.5, STEMMA_TOP_Z + 0.15, 3.81))
-    for (bx, by) in BOSSES:  # keep clear of the near bosses too
+    for (bx, by) in BOSSES:  # keep clear of the screw bosses
         c = c.cut(cyl(bx, by, BOSS_R + 0.35, Z_BOSS0 - 4, Z_LID_IN + 1))
     return c
 
@@ -340,9 +359,12 @@ def make_lid() -> cq.Workplane:
     lid = rrect(-OUT_X, OUT_X, OUT_Y0, OUT_Y1, Z_LID_IN, Z_BACK, CORNER_R)
     lid = lid.faces(">Z").edges().chamfer(EDGE_CHAMFER)
     g = FIT
-    ring = rrect(-CAV_X + g, CAV_X - g, CAV_Y0 + g, CAV_Y1 - g, Z_LID_IN - SPIGOT, Z_LID_IN + 0.01, INNER_R - g)
+    ring = rrect(-CAV_XB + g, CAV_XB - g, CAV_Y0 + g, CAV_Y1 - g, Z_LID_IN - SPIGOT, Z_LID_IN + 0.01, INNER_R - g)
     ring = ring.cut(rrect(-RAIL_X0 + 0.6, RAIL_X0 - 0.6, CAV_Y0 + 2.2, CAV_Y1 - 2.2,
                           Z_LID_IN - SPIGOT - 1, Z_LID_IN + 1, 1.5))
+    # clear of the cell and its lead: the ring bears on the bay's side walls there
+    ring = ring.cut(box(-BAY_X - 0.1, BAY_X + 0.1, BAY_Y0 - 0.4, BATT_Y1 + BATT_SPARE + 0.4,
+                        Z_LID_IN - SPIGOT - 1, Z_LID_IN + 1))
     for (bx, by) in BOSSES:
         ring = ring.cut(cyl(bx, by, BOSS_R + 0.3, Z_LID_IN - 3, Z_LID_IN + 1))
     lid = lid.union(ring)
@@ -394,7 +416,7 @@ def make_cover() -> cq.Workplane:
 PRINT = {
     # name: (builder, flip so this face lands on the plate)
     "body": (make_body, False),        # bezel face down on textured PEI
-    "cradle": (make_cradle, True),     # rail tops down
+    "cradle": (make_cradle, True),     # wall tops down
     "lid": (make_lid, True),           # outer face down
     "cover": (make_cover, False),      # outer face down
 }
@@ -453,7 +475,7 @@ def main(out_dir: str):
     parts = build_all()
     plate = []
     # A1 mini plate is 180 x 180; place parts around its centre.
-    layout = {"body": (62, 90), "cover": (108, 90), "lid": (148, 58), "cradle": (148, 125)}
+    layout = {"body": (60, 90), "cover": (106, 90), "lid": (150, 58), "cradle": (150, 125)}
     for name, wp in parts.items():
         s = oriented(wp, PRINT[name][1])
         write_3mf(os.path.join(out_dir, f"rsvp_case_{name}.3mf"), [(name, s, (90, 90))])
