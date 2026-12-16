@@ -27,7 +27,7 @@ pio device monitor      # optional: serial log at 115200
 1. Power on. With no books yet, the menu opens and says *Add a book with Wi-Fi upload*.
 2. Choose **Wi-Fi upload**.
    - If you have saved a home Wi-Fi network (see below), the reader joins it and shows its address, plus a QR code that opens the page.
-   - Otherwise it starts its own hotspot, **RSVP-Reader**, protected with a password that is generated once for your reader and shown on its screen. Scan the QR code with your phone's camera to join, or join by hand with the name and password shown. If your phone warns about "no internet", stay connected.
+   - Otherwise it starts its own hotspot, **RSVP-Reader**, protected with a password that is generated once for your reader and shown on its screen. The password is eight lowercase letters that read as syllables, such as `tamobiru`, so it is quick to type. Scan the QR code with your phone's camera to join, or join by hand with the name and password shown. If your phone warns about "no internet", stay connected.
 3. Open the address shown on the screen, usually **http://192.168.4.1** in hotspot mode (http://rsvp-reader.local also works on most devices).
 4. Pick one or more `.epub` or `.txt` files and tap **Convert & upload**. Your browser unzips the EPUB, follows the spine and table of contents, strips the HTML, and uploads only clean text plus a chapter index. The page works offline (JSZip is built in, not loaded from the internet).
 5. The page also lists the books on the reader (with % read) and can delete them. It can also save a Wi-Fi network name and password, so next time the reader joins your network instead of making a hotspot.
@@ -123,6 +123,7 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 
 - The upload page and its API are only reachable while the Wi-Fi upload screen is open, and that screen closes itself after 10 minutes without a request.
 - The hotspot uses WPA2 with a password unique to your reader, so what you type into the page (including a home Wi-Fi password) is not sent in the clear.
+- That password is short and simple on purpose, so it is easy to type. It keeps neighbours and passers-by off the hotspot. It will not stop someone within radio range who records your phone joining and then tries every combination on a computer, which takes minutes for a password this simple; they could then read what was sent, including a home Wi-Fi password typed into the page. If that matters where you use the reader, set `AP_PASSWORD` in `src/config.h` to a longer password of your own (the QR code still saves typing it on a phone), or save your home Wi-Fi from a place you trust.
 - The page's API has no login. On the hotspot the Wi-Fi password is the gate. On a home network, anything on that network can reach it while the upload screen is open. Requests that another website tells your browser to send are refused, and the API only answers when it is addressed by the reader's own address or by `rsvp-reader.local`.
 - A saved home Wi-Fi password is stored in the reader's flash without encryption. Someone holding the reader and a USB cable could read it out. If that matters to you, save a guest or IoT network instead of your main one, or use hotspot mode only.
 
@@ -136,6 +137,7 @@ src/config.h                    pins, touch and reader tuning, limits, release v
 src/lgfx_tdisplay.h             LovyanGFX display setup (i8080 8-bit bus)
 src/main.cpp                    UI, reader engine, buttons, sleep
 src/gesture.cpp                 touch report validation and gesture recogniser (no hardware code)
+src/appass.h                    hotspot password generator (no hardware code)
 src/touch.cpp                   CST816 (and early CST328) touch driver
 src/storage.cpp                 LittleFS books, positions, bookmarks; settings/stats in NVS
 src/web.cpp                     Wi-Fi upload mode and HTTP API
@@ -144,6 +146,7 @@ web/jszip.min.js                JSZip 3.10.1 (MIT), inlined into the page at bui
 scripts/embed_web.py            pre-build step: inline + gzip page -> src/web_index.h
 scripts/version.py              pre-build step: build number and commit -> src/build_info.h
 test/test_gesture/              unit tests for the touch logic (run on a PC)
+test/test_appass/               unit tests for the hotspot password generator
 sim/                            PC simulator: scripted input, behaviour checks, screenshots
 ```
 
@@ -158,7 +161,7 @@ Storage format: `/b/<id>.txt` holds words separated by spaces with one paragraph
 Two checks run on a PC, so most changes can be tried before flashing.
 
 ```
-pio test -e native      # unit tests: touch report validation and gestures
+pio test -e native      # unit tests: touch validation, gestures, hotspot password
 sim/run.sh              # simulator: needs g++ and python3 with Pillow
 ```
 

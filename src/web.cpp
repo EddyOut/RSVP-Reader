@@ -8,6 +8,7 @@
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include "app.h"
+#include "appass.h"
 #include "web_index.h"
 
 static WebServer* srv = nullptr;
@@ -234,11 +235,15 @@ static void handleWifi() {
 // screen. An open hotspot would send everything in the clear, including a home
 // Wi-Fi password typed into the upload page. Made here, with the radio already
 // on, because that is when the hardware random number generator has entropy.
+static_assert(sizeof(AP_PASSWORD) == 1 || (sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64), "AP_PASSWORD must be empty or 8 to 63 characters");
 static void ensureApPass() {
-  if (settings.apPass.length() == AP_PASS_LEN) return;
-  static const char ABC[] = "abcdefghjkmnpqrstuvwxyz23456789";  // no 0/o, 1/l/i
-  String p;
-  for (int i = 0; i < AP_PASS_LEN; i++) p += ABC[esp_random() % (sizeof ABC - 1)];
+  if (sizeof(AP_PASSWORD) > 1) {  // chosen in config.h
+    settings.apPass = AP_PASSWORD;
+    return;
+  }
+  if (apPassValid(settings.apPass.c_str())) return;  // anything else, such as an earlier firmware's, is replaced
+  char p[AP_PASS_LEN + 1];
+  apPassMake(p, esp_random);
   settings.apPass = p;
   saveSettings();
 }

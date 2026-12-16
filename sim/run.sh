@@ -13,7 +13,7 @@ B=build
 mkdir -p $B/src $B/obj
 # A private copy of the sources, so the stubs in sim/stubs are found instead
 # of the hardware headers. The simulator hooks are appended to main.cpp.
-for f in main.cpp gesture.cpp storage.cpp app.h config.h gesture.h; do cp $ROOT/src/$f $B/src/; done
+for f in main.cpp gesture.cpp storage.cpp app.h config.h gesture.h appass.h; do cp $ROOT/src/$f $B/src/; done
 cat hooks.inc >> $B/src/main.cpp
 printf '#pragma once\n#define FW_BUILD_NUM 0\n#define FW_GIT_SHA "sim"\n#define FW_GIT_DIRTY 0\n#define FW_BUILD_DATE "simulator"\n' > $B/src/build_info.h
 INC="-Istubs -I$B/src -I$LGFX -I$LIBS/ArduinoJson/src"

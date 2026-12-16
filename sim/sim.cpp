@@ -11,6 +11,7 @@
 #include "esp_sleep.h"
 #include "Preferences.h"
 #include "app.h"
+#include "appass.h"
 #include "lgfx_tdisplay.h"
 
 extern LGFX tft;
@@ -67,7 +68,12 @@ uint8_t touchAddr() { return 0x15; }
 String touchInfo() { return "CST816T fw 2"; }
 
 // web.cpp
-bool webStart() { webUp = true; if (!settings.apPass.length()) settings.apPass = "k7m2xq9rtw"; return simStaMode; }
+static uint32_t simRnd() { static uint32_t s = 20241; s = s * 1664525u + 1013904223u; return s >> 4; }
+bool webStart() {
+  webUp = true;
+  if (!apPassValid(settings.apPass.c_str())) { char p[AP_PASS_LEN + 1]; apPassMake(p, simRnd); settings.apPass = p; }  // as web.cpp does
+  return simStaMode;
+}
 void webStop() { webUp = false; }
 void webLoop() {}
 String webIP() { return simStaMode ? "192.168.1.57" : "192.168.4.1"; }
