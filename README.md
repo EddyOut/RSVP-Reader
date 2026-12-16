@@ -65,8 +65,8 @@ The paused screen shows the surrounding sentence (current word in red), chapter,
 | Top button (KEY) | Play |
 | Top button, hold | Add a bookmark |
 | Bottom button (BOOT) | Back one sentence |
-| Bottom button, hold, or the home key, or **Menu** | Open the menu |
-| **+ Bookmark**, or touch and hold the text | Add a bookmark |
+| Bottom button, hold, or the home key, or the menu button (three bars, top left) | Open the menu |
+| The add-bookmark button (a plus and a ribbon, top right), or touch and hold the text | Add a bookmark |
 | Swipe up / down | Faster / slower |
 | Swipe left / right | Back one sentence / forward one sentence |
 | Tap the text | Nothing (play and pause are on the KEY button) |
@@ -75,18 +75,18 @@ A thin progress bar runs along the bottom edge, with small gaps marking chapter 
 
 **Menus** (Menu, Library, Chapters, Bookmarks, Settings, Stats)
 
-Rows are finger-sized, three to a screen. A row lights up while your finger is on it and only acts when you lift without moving, so you can see what you are about to choose and slide away or keep holding to back out.
+Rows are finger-sized, three to a screen. A row lights up while your finger is on it and only acts when you lift without moving, so you can see what you are about to choose and slide away or keep holding to back out. Rows that only show information (Stats, About) do not light up. Short messages appear in the strip at the top of the screen.
 
 | Action | What it does |
 |---|---|
 | Tap a row | Open / choose it |
 | Drag up / down | Scroll (the list follows your finger) |
 | "< Back", the home key, or swipe right | Back |
-| Bottom button | Move the highlight down |
+| Bottom button | Move the highlight to the next row that does something |
 | Top button | Choose the highlighted row |
 | Top button, hold | Back |
 
-**Chapters and Bookmarks** jump to a place in the book. The menu then offers **Back to previous spot**, so a wrong pick costs nothing. Bookmarks lists each one with its first words, % read and chapter. To delete one, tap the red **X** and then **Delete?** to confirm (with buttons: hold the bottom button twice).
+**Chapters and Bookmarks** jump to a place in the book. The menu then offers **Back to previous spot**, so a wrong pick costs nothing. Bookmarks lists each one with its first words, % read and chapter. To delete one, tap the button with the red X at the end of its row and then **Delete?** to confirm (with buttons: hold the bottom button twice).
 
 **Settings** opens the reader settings:
 - Speed: tap **-** or **+**.
@@ -96,7 +96,7 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
   - Auto-sleep: 1, 2, 5, 10, or 30 minutes, or Never. The default is 5 minutes.
   - Flip screen and Swap buttons.
   - Saved Wi-Fi network and Forget Wi-Fi.
-  - About: firmware version, build number and commit, the versions of the libraries and touch chip, storage used, and the reading-screen CPU speed with the time one word takes to draw.
+  - About: one screen with the firmware version, build number and commit, the versions of the libraries and touch chip, storage used, and the reading-screen CPU speed with the time one word takes to draw.
 
 **Stats:** total words read, reading time, average WPM, this session, this book. Reset stats needs a confirming second tap.
 

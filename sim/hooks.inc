@@ -10,6 +10,8 @@ int simRowCount() { return (int)rows.size(); }
 // Top edge (screen y) of the first row whose label starts with `prefix`, or -10000.
 int simRowTop(const char* prefix) {
   for (size_t i = 0; i < rows.size(); i++)
-    if (!strncmp(rows[i].l.c_str(), prefix, strlen(prefix))) return HEADER_H + (int)i * ROW_H - scrollPx;
+    if (!strncmp(rows[i].l.c_str(), prefix, strlen(prefix))) return HEADER_H + (int)i * rowH() - scrollPx;
   return -10000;
 }
+const char* simSelLabel() { return sel >= 0 && sel < (int)rows.size() ? rows[sel].l.c_str() : ""; }
+int simMaxScroll() { return maxScroll(); }
