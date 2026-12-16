@@ -207,6 +207,7 @@ static uint32_t toastUntil = 0, wpmUntil = 0;
 static uint32_t sessionWords = 0;
 static String wifiReopen;
 static uint32_t lastWebEv = 0;
+static uint32_t wordDrawUs = 0;  // time to draw and send the last word shown while playing
 
 static void toast(const String& m, uint32_t ms = 1400) { toastMsg = m; toastUntil = millis() + ms; dirty = true; }
 
@@ -643,6 +644,10 @@ static void buildList() {
       addRow("LovyanGFX", b);
       addRow("Touch chip", touchInfo());
       addRow("Storage", fmtMB(storageUsed()) + " of " + fmtMB(storageTotal()) + " MB");
+      // The reading screen's speed (menus such as this one run at full speed)
+      // and what one word costs at it; a word at 1000 wpm has 60 ms.
+      addRow("Reading CPU", String(CPU_MHZ_READING) + " MHz");
+      addRow("Word draw time", wordDrawUs ? String((wordDrawUs + 500) / 1000) + " ms" : String("read first"));
       break;
     case L_STATS: {
       listTitle = "Stats";
@@ -1231,14 +1236,25 @@ void loop() {
   readBattery();
   if (batMv != prevMv && !playing) dirty = true;
 
+  // Clock speed follows the screen. Everything slow (opening a book, starting
+  // Wi-Fi) is started from a menu, so it has already run at full speed.
+  static bool cpuSlow = false;
+  bool wantSlow = screen == SCR_READER;
+  if (wantSlow != cpuSlow) {
+    cpuSlow = wantSlow;
+    setCpuFrequencyMhz(cpuSlow ? CPU_MHZ_READING : CPU_MHZ_FAST);
+  }
+
   if (dirty) {
     dirty = false;
+    uint32_t t0 = micros();
     switch (screen) {
       case SCR_READER: renderReader(); break;
       case SCR_LIST: renderList(); break;
       case SCR_WIFI: renderWifiStatus(nullptr); break;
     }
     if (screen != SCR_WIFI) canvas.pushSprite(0, 0);
+    if (screen == SCR_READER && playing) wordDrawUs = micros() - t0;
   }
 
   // lastInput is stamped with millis() while handling events, which can be a

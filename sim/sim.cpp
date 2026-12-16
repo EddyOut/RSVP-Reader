@@ -40,6 +40,9 @@ std::string simFsRoot;
 bool simRenameReplaces = true;
 
 uint32_t millis() { return simMs; }
+uint32_t micros() { return simMs * 1000; }
+static uint32_t simCpuMhz = 240;
+bool setCpuFrequencyMhz(uint32_t mhz) { simCpuMhz = mhz; return true; }
 void delay(uint32_t ms) { simMs += ms; }
 void pinMode(int, int) {}
 void digitalWrite(int, int) {}
@@ -301,9 +304,11 @@ int main(int argc, char** argv) {
     check(book.pos > pos0, "swipe right while paused goes to the next sentence");
     tapHome();
     check(onList("Menu"), "home key while paused opens the menu");
+    check(simCpuMhz == CPU_MHZ_FAST, "menus run at full CPU speed (%u MHz)", simCpuMhz);
     tapRow("Continue");
     press(A);
     check(simPlaying(), "top button starts playing");
+    check(simCpuMhz == CPU_MHZ_READING, "the reading screen runs slowed down (%u MHz)", simCpuMhz);
     run(700);
     shot("12_playing");
     bm = book.bookmarks.size();
@@ -419,6 +424,8 @@ int main(int argc, char** argv) {
     toMenu();
     tapRow("Wi-Fi upload");
     check(simScreen() == WIFI && !book.loaded, "Wi-Fi upload opens and closes the book");
+    run(50);
+    check(simCpuMhz == CPU_MHZ_FAST, "Wi-Fi upload runs at full CPU speed");
     run(1200);
     shot("30_wifi_hotspot");
     simPhones = 1; run(1200);

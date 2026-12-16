@@ -96,7 +96,7 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
   - Auto-sleep: 1, 2, 5, 10, or 30 minutes, or Never. The default is 5 minutes.
   - Flip screen and Swap buttons.
   - Saved Wi-Fi network and Forget Wi-Fi.
-  - About: firmware version, build number and commit, and the versions of the libraries and touch chip.
+  - About: firmware version, build number and commit, the versions of the libraries and touch chip, storage used, and the reading-screen CPU speed with the time one word takes to draw.
 
 **Stats:** total words read, reading time, average WPM, this session, this book. Reset stats needs a confirming second tap.
 
@@ -105,6 +105,7 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 - Battery level appears top-right. It shows "USB" when the board runs from USB with no battery, or while it charges.
 - Your position saves every 30 seconds while reading, whenever you pause, and before sleep. Each book keeps its own place and bookmarks.
 - **Auto-sleep:** after the idle time set in Device settings (not while playing, and not in Wi-Fi mode), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake.** The menu opens with *Continue reading* highlighted. You can also choose **Menu > Sleep now**.
+- **Wi-Fi and CPU speed:** the Wi-Fi radio is off except on the Wi-Fi upload screen. The reading screen runs the processor at a third of its full speed (`CPU_MHZ_READING` in `src/config.h`); menus, opening a book and Wi-Fi run at full speed. About shows the reading speed in use and how long one word takes to draw.
 - **Low battery:** below about 3.2 V the reader saves and sleeps on its own rather than run the cell flat, in Wi-Fi mode as well.
 - The BOOT button can't wake it, on purpose: holding BOOT during a wake could drop the chip into download mode.
 

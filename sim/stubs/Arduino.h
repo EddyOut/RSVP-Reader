@@ -63,6 +63,8 @@ class String {
 };
 
 uint32_t millis();
+uint32_t micros();
+bool setCpuFrequencyMhz(uint32_t mhz);
 void delay(uint32_t ms);
 void pinMode(int pin, int mode);
 int digitalRead(int pin);

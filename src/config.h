@@ -75,6 +75,13 @@
 // ---------------------------------------------------------------------------
 // Power
 // ---------------------------------------------------------------------------
+// CPU clock in MHz. The reading screen needs far less than the chip's full
+// speed, so it runs slowed down to save battery; menus, loading a book and
+// Wi-Fi run at full speed. Use 80, 160 or 240 only: below 80 the clocks that
+// the display and Wi-Fi depend on stop. About shows the speed in use and how
+// long one word takes to draw, so a change here can be checked on the device.
+#define CPU_MHZ_READING 80
+#define CPU_MHZ_FAST    240
 #define SLEEP_IDX_DEFAULT 2   // index into the auto-sleep table: 5 minutes
 #define BAT_CUTOFF_MV  3200   // sleep below this to protect the cell...
 #define BAT_CUTOFF_READS 3    // ...after this many consecutive readings (10 s apart)
