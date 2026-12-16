@@ -2,19 +2,23 @@
 #include <Arduino.h>
 #include <vector>
 #include "config.h"
+#include "gesture.h"
 
 struct Settings {
   uint16_t wpm = WPM_DEFAULT;
   uint8_t fontSize = 1;     // 0 small, 1 medium, 2 large
-  uint8_t sleepIdx = 2;     // index into SLEEP_MIN table
+  uint8_t sleepIdx = SLEEP_IDX_DEFAULT;  // index into SLEEP_MIN table
   uint8_t brightIdx = 3;    // index into BRIGHT table
   bool flip = false;
   bool swapButtons = false;
   String wifiSsid, wifiPass;
+  String apPass;            // hotspot password, generated once per device
   String lastBook;
   uint64_t statWords = 0;   // words shown while playing (all books)
   uint64_t statMs = 0;      // time spent playing
 };
+
+static const uint32_t NO_POS = 0xFFFFFFFFUL;
 
 struct Chapter { String title; uint32_t word; };
 
@@ -28,15 +32,22 @@ struct Book {
   std::vector<Chapter> chapters;
   std::vector<uint32_t> bookmarks;
   uint32_t pos = 0;
+  uint32_t prev = NO_POS;      // where you were before the last chapter/bookmark jump
 };
 
 struct BookInfo { String id, title, author; uint32_t words = 0, pos = 0; size_t bytes = 0; };
+
+// main.cpp
+String fwVersionFull();  // e.g. "1.1.0 build 12 (a1b2c3d)"
 
 extern Settings settings;
 extern Book book;
 
 // storage.cpp
 bool storageBegin();
+void storageSweep();      // remove leftovers from interrupted uploads and saves
+bool storageReplace(const String& from, const String& to);  // rename over an existing file
+bool storageWrote(const String& path, size_t want);         // the file on flash has exactly this many bytes
 void loadSettings();
 void saveSettings();
 void saveStats();
@@ -61,17 +72,15 @@ void webStop();
 void webLoop();
 String webIP();
 bool webIsAP();
+bool webJoinFailed();     // a saved network was tried and could not be joined
 uint32_t webEventCount();
 String webLastEvent();
-uint32_t webStaJoins();
-uint32_t webStaLeaves();
-uint32_t webProbeReqs();
-int webLastLeaveReason();
-uint32_t webApAgeSec();
-int webStaCount();
+int webStaCount();        // phones connected to the hotspot
+uint32_t webIdleMs();     // time since the upload page last asked for anything
 
 // touch.cpp
 bool touchBegin();
-bool touchRead(int16_t& rawX, int16_t& rawY);
+TouchKind touchRead(int16_t& rawX, int16_t& rawY);
 void touchSleep();
 uint8_t touchAddr();
+String touchInfo();

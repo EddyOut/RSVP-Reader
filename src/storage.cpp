@@ -1,7 +1,9 @@
 // Books live in LittleFS:
 //   /b/<id>.txt   clean text: words separated by spaces, paragraphs by '\n'
 //   /b/<id>.json  {"title","author","words","chapters":[[title, wordIndex], ...]}
-//   /s/<id>.json  {"pos": wordIndex, "bm": [wordIndex, ...]}
+//   /s/<id>.json  {"pos": wordIndex, "bm": [wordIndex, ...], "prev": wordIndex}
+// Files are written to a temporary name and renamed into place, so a power cut
+// leaves either the old file or the new one, never half of one.
 // Settings and stats live in NVS (Preferences).
 #include <LittleFS.h>
 #include <Preferences.h>
@@ -19,7 +21,77 @@ bool storageBegin() {
   if (!LittleFS.begin(true)) return false;
   if (!LittleFS.exists("/b")) LittleFS.mkdir("/b");
   if (!LittleFS.exists("/s")) LittleFS.mkdir("/s");
+  storageSweep();
   return true;
+}
+
+// LittleFS renames over an existing file atomically. The fallback covers a
+// filesystem layer that refuses to; storageSweep() repairs the gap it leaves.
+bool storageReplace(const String& from, const String& to) {
+  if (LittleFS.rename(from, to)) return true;
+  if (!LittleFS.exists(from)) return false;  // nothing to put in its place: keep what is there
+  LittleFS.remove(to);
+  return LittleFS.rename(from, to);
+}
+
+// Writes are buffered, so a full filesystem can show up only when the file is
+// closed, and close() does not report it. Check what actually reached flash.
+bool storageWrote(const String& path, size_t want) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  size_t got = f.size();
+  f.close();
+  return got == want;
+}
+
+static std::vector<String> listDir(const char* path) {
+  std::vector<String> out;
+  File dir = LittleFS.open(path);
+  if (!dir || !dir.isDirectory()) return out;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    String name = f.name();
+    int slash = name.lastIndexOf('/');
+    if (slash >= 0) name = name.substring(slash + 1);
+    if (!f.isDirectory()) out.push_back(name);
+    f.close();
+  }
+  return out;
+}
+
+static String stem(const String& name, size_t extLen) { return name.substring(0, name.length() - extLen); }
+
+void storageSweep() {
+  std::vector<String> books = listDir("/b"), states = listDir("/s");
+  // A state save cut off between "remove old" and "rename new": finish it.
+  // If the real file is still there, the temporary one may be incomplete.
+  for (const String& n : states) {
+    if (!n.endsWith(".json.tmp")) continue;
+    String tmp = "/s/" + n, fin = "/s/" + stem(n, 4);
+    if (LittleFS.exists(fin) || !LittleFS.rename(tmp, fin)) LittleFS.remove(tmp);
+  }
+  // Uploads that never finished. Two are worth finishing instead, because
+  // both halves had arrived and only the swap into place was cut off:
+  // replacement text whose old copy is already gone, and an index whose text
+  // is already in place.
+  for (const String& n : books) {
+    if (n.endsWith(".txt.new")) {
+      String id = stem(n, 8);
+      if (!LittleFS.exists(txtPath(id)) && LittleFS.exists(metaPath(id)) && LittleFS.rename("/b/" + n, txtPath(id))) continue;
+    } else if (n.endsWith(".json.tmp")) {
+      String id = stem(n, 9);
+      if (!LittleFS.exists(metaPath(id)) && LittleFS.exists(txtPath(id)) && LittleFS.rename("/b/" + n, metaPath(id))) continue;
+    }
+    if (n.endsWith(".tmp") || n.endsWith(".new")) LittleFS.remove("/b/" + n);
+  }
+  // Half a book (text without its index, or the reverse) cannot be opened or
+  // listed, so it would only take up space.
+  for (const String& n : books) {
+    if (n.endsWith(".txt") && !LittleFS.exists(metaPath(stem(n, 4)))) LittleFS.remove("/b/" + n);
+    else if (n.endsWith(".json") && !LittleFS.exists(txtPath(stem(n, 5)))) LittleFS.remove("/b/" + n);
+  }
+  // Reading positions of books that are gone.
+  for (const String& n : states)
+    if (n.endsWith(".json") && !bookExists(stem(n, 5))) LittleFS.remove("/s/" + n);
 }
 
 size_t storageTotal() { return LittleFS.totalBytes(); }
@@ -29,18 +101,21 @@ void loadSettings() {
   prefs.begin("rsvp", false);
   settings.wpm = constrain(prefs.getUShort("wpm", WPM_DEFAULT), WPM_MIN, WPM_MAX);
   settings.fontSize = min<uint8_t>(prefs.getUChar("font", 1), 2);
-  settings.sleepIdx = min<uint8_t>(prefs.getUChar("sleep", 5), 5);
-  // One-time change: set auto-sleep to Never so setup is not interrupted.
-  if (!prefs.getBool("sleepv2", false)) {
-    settings.sleepIdx = 5;  // Never
+  settings.sleepIdx = min<uint8_t>(prefs.getUChar("sleep", SLEEP_IDX_DEFAULT), 5);
+  // 1.0.0 forced auto-sleep to Never to hide a bug that put the reader to
+  // sleep on input. The bug is fixed, so go back to the default once. Never
+  // can still be chosen in Device settings.
+  if (!prefs.getBool("sleepv3", false)) {
+    settings.sleepIdx = SLEEP_IDX_DEFAULT;
     prefs.putUChar("sleep", settings.sleepIdx);
-    prefs.putBool("sleepv2", true);
+    prefs.putBool("sleepv3", true);
   }
   settings.brightIdx = min<uint8_t>(prefs.getUChar("bright", 3), 3);
   settings.flip = prefs.getBool("flip", false);
   settings.swapButtons = prefs.getBool("swap", false);
   settings.wifiSsid = prefs.getString("ssid", "");
   settings.wifiPass = prefs.getString("pass", "");
+  settings.apPass = prefs.getString("appass", "");
   settings.lastBook = prefs.getString("last", "");
   settings.statWords = prefs.getULong64("swords", 0);
   settings.statMs = prefs.getULong64("sms", 0);
@@ -55,6 +130,7 @@ void saveSettings() {
   prefs.putBool("swap", settings.swapButtons);
   prefs.putString("ssid", settings.wifiSsid);
   prefs.putString("pass", settings.wifiPass);
+  prefs.putString("appass", settings.apPass);
   prefs.putString("last", settings.lastBook);
 }
 
@@ -64,13 +140,15 @@ void saveStats() {
   prefs.putUShort("wpm", settings.wpm);
 }
 
-static void readState(const String& id, uint32_t& pos, std::vector<uint32_t>* bms) {
+static void readState(const String& id, uint32_t& pos, std::vector<uint32_t>* bms, uint32_t* prev = nullptr) {
   pos = 0;
+  if (prev) *prev = NO_POS;
   File f = LittleFS.open(statePath(id), "r");
   if (!f) return;
   JsonDocument doc;
   if (deserializeJson(doc, f) == DeserializationError::Ok) {
     pos = doc["pos"] | 0;
+    if (prev) *prev = doc["prev"] | NO_POS;
     if (bms) {
       bms->clear();
       for (JsonVariant v : doc["bm"].as<JsonArray>()) bms->push_back(v.as<uint32_t>());
@@ -191,8 +269,9 @@ bool openBook(const String& id) {
     m.close();
   }
   if (book.title.length() == 0) book.title = "Untitled";
-  readState(id, book.pos, &book.bookmarks);
+  readState(id, book.pos, &book.bookmarks, &book.prev);
   if (book.pos >= count) book.pos = count - 1;
+  if (book.prev >= count) book.prev = NO_POS;
   book.bookmarks.erase(std::remove_if(book.bookmarks.begin(), book.bookmarks.end(), [count](uint32_t b) { return b >= count; }), book.bookmarks.end());
   std::sort(book.bookmarks.begin(), book.bookmarks.end());
   book.loaded = true;
@@ -206,13 +285,15 @@ void saveBookState() {
   doc["pos"] = book.pos;
   JsonArray a = doc["bm"].to<JsonArray>();
   for (uint32_t b : book.bookmarks) a.add(b);
+  if (book.prev != NO_POS) doc["prev"] = book.prev;
   String tmp = statePath(book.id) + ".tmp";
   File f = LittleFS.open(tmp, "w");
   if (!f) return;
-  serializeJson(doc, f);
+  size_t want = measureJson(doc);
+  size_t wrote = serializeJson(doc, f);
   f.close();
-  LittleFS.remove(statePath(book.id));
-  LittleFS.rename(tmp, statePath(book.id));
+  if (wrote != want || !storageWrote(tmp, want)) { LittleFS.remove(tmp); return; }  // storage full: keep the last good save
+  storageReplace(tmp, statePath(book.id));
 }
 
 bool deleteBook(const String& id) {

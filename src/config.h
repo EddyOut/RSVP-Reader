@@ -35,11 +35,28 @@
 #define ROTATION_FLIPPED 1   // "Flip screen" setting
 
 // Touch mapping (raw CST816 coordinates are portrait 170x320).
-// LilyGO's factory example swaps X/Y for landscape. If touches land in the
-// wrong place on your board, use Settings > Touch test and adjust these.
+// LilyGO's factory firmware swaps X/Y for this landscape rotation. If touches
+// land in the wrong place on your board, build with TOUCH_TRACE 1, watch the
+// serial log and adjust these.
+#define TOUCH_RAW_W    170
+#define TOUCH_RAW_H    320
 #define TOUCH_SWAP_XY  1
 #define TOUCH_INVERT_X 0
 #define TOUCH_INVERT_Y 0
+#define TOUCH_TRACE    0      // 1 = print every raw touch sample and gesture to Serial
+
+// Touch gestures. The panel is about 7.5 px per mm, so 12 px is 1.6 mm.
+#define TOUCH_POLL_MS     12
+#define TOUCH_RELEASE_MS  60   // no report for this long = finger lifted
+#define TAP_MIN_MS        30   // shorter contacts are grazes and are dropped
+#define TAP_SLOP_PX       12   // a press that moves further than this is a drag, never a tap
+#define SWIPE_V_PX        30   // travel needed for a vertical swipe
+#define SWIPE_H_PX        40   // travel needed for a horizontal swipe
+#define HOME_MAX_MS       600  // a longer contact on the home key is a resting thumb
+#define INPUT_LOCK_MS     250  // touch is ignored for this long after a screen change
+// While a book is playing, touch does nothing except swipe up/down for speed.
+// Set to 0 to make the screen completely inert during playback.
+#define TOUCH_SPEED_WHILE_PLAYING 1
 
 // ---------------------------------------------------------------------------
 // Reader behaviour
@@ -53,12 +70,27 @@
 #define LONG_PRESS_MS 650
 #define MAX_BOOKMARKS 50
 #define SAVE_EVERY_MS 30000   // save reading position this often while reading
+#define UNDO_MIN_WORDS 50     // jumps further than this remember where you were
+
+// ---------------------------------------------------------------------------
+// Power
+// ---------------------------------------------------------------------------
+#define SLEEP_IDX_DEFAULT 2   // index into the auto-sleep table: 5 minutes
+#define BAT_CUTOFF_MV  3200   // sleep below this to protect the cell...
+#define BAT_CUTOFF_READS 3    // ...after this many consecutive readings (10 s apart)
+#define BAT_PRESENT_MV 2500   // readings below this mean "no battery", not "empty"
 
 // ---------------------------------------------------------------------------
 // Storage / Wi-Fi
 // ---------------------------------------------------------------------------
 #define MAX_BOOK_BYTES (3UL * 1024UL * 1024UL)  // clean text per book (loaded into PSRAM)
+#define MAX_META_BYTES (256UL * 1024UL)         // title, author and chapter list
 #define AP_SSID "RSVP-Reader"
+#define AP_PASS_LEN 10        // hotspot password length (generated once per device)
 #define MDNS_NAME "rsvp-reader"
 #define WIFI_CONNECT_MS 12000
-#define FW_VERSION "1.0.0"
+#define WIFI_IDLE_MS (10UL * 60UL * 1000UL)     // Wi-Fi upload closes itself after this long with no requests
+
+// Release version. Bump this by hand for a release (see README, "Versions").
+// The build number and commit shown in About come from git at build time.
+#define FW_VERSION "1.1.0"

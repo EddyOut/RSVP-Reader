@@ -26,58 +26,77 @@ pio device monitor      # optional: serial log at 115200
 
 1. Power on. With no books yet, the menu opens and says *Add a book with Wi-Fi upload*.
 2. Choose **Wi-Fi upload**.
-   - If you have saved a home Wi-Fi network (see below), the reader joins it and shows its IP address.
-   - Otherwise it starts its own hotspot. On your phone or PC, join the open Wi-Fi network **RSVP-Reader**. If your phone warns about "no internet", stay connected.
+   - If you have saved a home Wi-Fi network (see below), the reader joins it and shows its address, plus a QR code that opens the page.
+   - Otherwise it starts its own hotspot, **RSVP-Reader**, protected with a password that is generated once for your reader and shown on its screen. Scan the QR code with your phone's camera to join, or join by hand with the name and password shown. If your phone warns about "no internet", stay connected.
 3. Open the address shown on the screen, usually **http://192.168.4.1** in hotspot mode (http://rsvp-reader.local also works on most devices).
 4. Pick one or more `.epub` or `.txt` files and tap **Convert & upload**. Your browser unzips the EPUB, follows the spine and table of contents, strips the HTML, and uploads only clean text plus a chapter index. The page works offline (JSZip is built in, not loaded from the internet).
 5. The page also lists the books on the reader (with % read) and can delete them. It can also save a Wi-Fi network name and password, so next time the reader joins your network instead of making a hotspot.
-6. Tap the screen or press a button to leave Wi-Fi mode. The Library opens; tap a book to start.
+6. **Hold either button** to leave Wi-Fi mode (taps and short presses are ignored so a stray touch cannot drop the connection mid-upload). The Library opens; tap a book to start. If the page is not used for 10 minutes, Wi-Fi mode closes by itself.
 
 Limits: up to 3 MB of plain text per book (about 500,000 words), which covers nearly any novel. Fonts are ASCII only, so the page converts curly quotes, dashes, and accented letters to plain equivalents.
 
 ## Controls
 
-"Top" and "bottom" button: **KEY (IO14)** is play/pause and **BOOT (IO0)** is rewind. If they feel upside down in your case, use **Settings > Swap buttons**. **Settings > Flip screen** rotates the display 180°.
+"Top" and "bottom" button: **KEY (IO14)** is play/pause and **BOOT (IO0)** is rewind. If they feel upside down in your case, use **Settings > Device settings > Swap buttons**. **Flip screen**, in the same place, rotates the display 180°.
 
-**While reading**
+The touch glass also has a **home key**: the spot just past the end of the display, opposite the USB port. A short tap on it means Back (or Menu, from the paused reader). A brush or a thumb resting on it is ignored.
+
+**While the words are running**
+
+Touch is deliberately almost inert here, so holding the reader cannot interrupt you.
 
 | Action | What it does |
 |---|---|
-| Top button (KEY) | Play / pause |
+| Top button (KEY) | Pause |
 | Top button, hold | Add a bookmark at the current word |
 | Bottom button (BOOT) | Back one sentence (twice quickly = previous sentence) |
 | Bottom button, hold | Pause and open the menu |
-| Tap screen | Pause (while playing) / play (while paused) |
 | Swipe up / down | Faster / slower (25 wpm steps, 100 to 1000 wpm) |
+| Anything else on the screen | Nothing |
+
+To make the screen completely inert while playing, set `TOUCH_SPEED_WHILE_PLAYING` to 0 in `src/config.h`.
+
+**While paused**
+
+The paused screen shows the surrounding sentence (current word in red), chapter, % read, minutes left at your current speed, and the WPM.
+
+| Action | What it does |
+|---|---|
+| Top button (KEY) | Play |
+| Top button, hold | Add a bookmark |
+| Bottom button (BOOT) | Back one sentence |
+| Bottom button, hold, or the home key, or **Menu** | Open the menu |
+| **+ Bookmark**, or touch and hold the text | Add a bookmark |
+| Swipe up / down | Faster / slower |
 | Swipe left / right | Back one sentence / forward one sentence |
-| Touch and hold | Add a bookmark |
+| Tap the text | Nothing (play and pause are on the KEY button) |
 
-**Paused screen:** the surrounding sentence (current word in red), chapter, % read, minutes left at your current speed, and the WPM. It has two touch buttons along the top: **Menu** and **+ Bookmark**.
-
-A thin progress bar runs along the bottom edge, with small gaps marking chapter starts. After any pause, the first few words come a little slower, then ramp up to full speed. The reader also pauses longer on long words, commas, sentence ends, and paragraph breaks.
+A thin progress bar runs along the bottom edge, with small gaps marking chapter starts. After any pause, the first few words come a little slower, then ramp up to full speed. The reader also pauses longer on long words, commas, sentence ends, and paragraph breaks. A word too long for the chosen size is shown smaller so it still fits with its focus letter on the mark.
 
 **Menus** (Menu, Library, Chapters, Bookmarks, Settings, Stats)
+
+Rows are finger-sized, three to a screen. A row lights up while your finger is on it and only acts when you lift without moving, so you can see what you are about to choose and slide away or keep holding to back out.
 
 | Action | What it does |
 |---|---|
 | Tap a row | Open / choose it |
-| Swipe up / down | Scroll |
-| "< Back" or swipe right | Back |
+| Drag up / down | Scroll (the list follows your finger) |
+| "< Back", the home key, or swipe right | Back |
 | Bottom button | Move the highlight down |
 | Top button | Choose the highlighted row |
 | Top button, hold | Back |
 
-**Bookmarks** lists each bookmark with % read, chapter, and its first few words. Tap a row to jump there. To delete one, tap the red **X** and then tap **Delete?** to confirm (with buttons: hold the bottom button twice).
+**Chapters and Bookmarks** jump to a place in the book. The menu then offers **Back to previous spot**, so a wrong pick costs nothing. Bookmarks lists each one with its first words, % read and chapter. To delete one, tap the red **X** and then **Delete?** to confirm (with buttons: hold the bottom button twice).
 
-**Settings:**
-- Speed: tap the left half for −25 wpm, the right half for +25.
+**Settings** opens the reader settings:
+- Speed: tap **-** or **+**.
 - Word size: Small, Medium, or Large.
-- Auto-sleep: 1, 2, 5, 10, or 30 minutes, or Never.
-- Brightness.
-- Flip screen and Swap buttons.
-- Saved Wi-Fi network and Forget Wi-Fi.
-- Touch test.
-- About.
+- Device settings, which holds the rest:
+  - Brightness.
+  - Auto-sleep: 1, 2, 5, 10, or 30 minutes, or Never. The default is 5 minutes.
+  - Flip screen and Swap buttons.
+  - Saved Wi-Fi network and Forget Wi-Fi.
+  - About: firmware version, build number and commit, and the versions of the libraries and touch chip.
 
 **Stats:** total words read, reading time, average WPM, this session, this book. Reset stats needs a confirming second tap.
 
@@ -85,8 +104,26 @@ A thin progress bar runs along the bottom edge, with small gaps marking chapter 
 
 - Battery level appears top-right. It shows "USB" when the board runs from USB with no battery, or while it charges.
 - Your position saves every 30 seconds while reading, whenever you pause, and before sleep. Each book keeps its own place and bookmarks.
-- **Auto-sleep:** after the idle time set in Settings (not while playing, and not in Wi-Fi mode), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake.** It reopens your book where you left off. You can also choose **Menu > Sleep now**.
+- **Auto-sleep:** after the idle time set in Device settings (not while playing, and not in Wi-Fi mode), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake.** The menu opens with *Continue reading* highlighted. You can also choose **Menu > Sleep now**.
+- **Low battery:** below about 3.2 V the reader saves and sleeps on its own rather than run the cell flat, in Wi-Fi mode as well.
 - The BOOT button can't wake it, on purpose: holding BOOT during a wake could drop the chip into download mode.
+
+## Versions
+
+**About** (Settings > Device settings > About) and the upload page show which build is running, for example `1.1.0 build 12 (a1b2c3d)`.
+
+- `1.1.0` is the release version. Change `FW_VERSION` in `src/config.h` by hand when you make a release.
+- `build 12` is the number of commits on the branch you built from, so it goes up by one with every commit without anyone touching it.
+- `a1b2c3d` is the commit. A `+` in About (or "modified" on the upload page) means the build included changes that were not committed.
+
+`scripts/version.py` reads these from git on every build. A copy of the source without git history (a downloaded zip) shows build 0.
+
+## Security notes
+
+- The upload page and its API are only reachable while the Wi-Fi upload screen is open, and that screen closes itself after 10 minutes without a request.
+- The hotspot uses WPA2 with a password unique to your reader, so what you type into the page (including a home Wi-Fi password) is not sent in the clear.
+- The page's API has no login. On the hotspot the Wi-Fi password is the gate. On a home network, anything on that network can reach it while the upload screen is open. Requests that another website tells your browser to send are refused, and the API only answers when it is addressed by the reader's own address or by `rsvp-reader.local`.
+- A saved home Wi-Fi password is stored in the reader's flash without encryption. Someone holding the reader and a USB cable could read it out. If that matters to you, save a guest or IoT network instead of your main one, or use hotspot mode only.
 
 ## Project layout
 
@@ -94,27 +131,41 @@ A thin progress bar runs along the bottom edge, with small gaps marking chapter 
 platformio.ini                  build config (espressif32 6.5.0, Arduino, LovyanGFX, ArduinoJson)
 partitions_16MB_littlefs.csv    4 MB app + ~11.9 MB LittleFS
 boards/lilygo-t-display-s3.json board definition from LilyGO's official repo
-src/config.h                    pins (checked against LilyGO's pin_config.h), speeds, limits
+src/config.h                    pins, touch and reader tuning, limits, release version
 src/lgfx_tdisplay.h             LovyanGFX display setup (i8080 8-bit bus)
-src/main.cpp                    UI, reader engine, buttons/touch gestures, sleep
+src/main.cpp                    UI, reader engine, buttons, sleep
+src/gesture.cpp                 touch report validation and gesture recogniser (no hardware code)
+src/touch.cpp                   CST816 (and early CST328) touch driver
 src/storage.cpp                 LittleFS books, positions, bookmarks; settings/stats in NVS
 src/web.cpp                     Wi-Fi upload mode and HTTP API
-src/touch.cpp                   CST816 (and early CST328) touch driver
 web/index.html                  upload page source (edit this)
 web/jszip.min.js                JSZip 3.10.1 (MIT), inlined into the page at build time
 scripts/embed_web.py            pre-build step: inline + gzip page -> src/web_index.h
+scripts/version.py              pre-build step: build number and commit -> src/build_info.h
+test/test_gesture/              unit tests for the touch logic (run on a PC)
+sim/                            PC simulator: scripted input, behaviour checks, screenshots
 ```
 
-`src/web_index.h` is generated on every build from `web/`, so don't edit it by hand.
+`src/web_index.h` and `src/build_info.h` are generated on every build and are not kept in git.
 
-HTTP API used by the page: `GET /api/info`, `GET /api/books`, `POST /api/upload?id=&kind=txt|json&size=` (multipart), `POST /api/delete?id=`, `POST /api/wifi` (ssid, pass).
+HTTP API used by the page: `GET /api/info`, `GET /api/books`, `POST /api/upload?id=&kind=txt|json&size=` (multipart), `POST /api/delete?id=`, `POST /api/wifi` (ssid, pass). A book is uploaded as its text and then its index; the reader keeps the new text aside and swaps both in together when the index arrives, so a failed upload never damages the copy already there.
 
-Storage format: `/b/<id>.txt` holds words separated by spaces with one paragraph per line. `/b/<id>.json` holds title, author, word count, and chapters as `[title, wordIndex]`. `/s/<id>.json` holds the position and bookmarks.
+Storage format: `/b/<id>.txt` holds words separated by spaces with one paragraph per line. `/b/<id>.json` holds title, author, word count, and chapters as `[title, wordIndex]`. `/s/<id>.json` holds the position, bookmarks, and the previous spot. Files are written under a temporary name and renamed into place. At start-up the reader clears out anything an interrupted upload or save left behind.
 
-## Not yet tested on real hardware
+## Testing without the board
 
-The code compiles, but these points are still unconfirmed on the board:
-- **Touch orientation.** If taps land in the wrong place, open **Settings > Touch test** and adjust `TOUCH_SWAP_XY` / `TOUCH_INVERT_X` / `TOUCH_INVERT_Y` in `src/config.h`.
+Two checks run on a PC, so most changes can be tried before flashing.
+
+```
+pio test -e native      # unit tests: touch report validation and gestures
+sim/run.sh              # simulator: needs g++ and python3 with Pillow
+```
+
+The simulator compiles the real `main.cpp`, `gesture.cpp` and `storage.cpp` against small stand-ins for the hardware (`sim/stubs/`), drives them with scripted touches and button presses on a simulated clock, prints pass/fail checks, and writes a screenshot of every screen to `sim/out/`. Edit the script in `sim/sim.cpp` to cover something new. The touch driver itself (`touch.cpp`) and the web server (`web.cpp`) need the real hardware and are not covered.
+
+## Tuning on your board
+
+- **Touch.** Set `TOUCH_TRACE` to 1 in `src/config.h` and open the serial monitor: every raw sample and every recognised gesture is printed. Use it to check the orientation (`TOUCH_SWAP_XY` / `TOUCH_INVERT_X` / `TOUCH_INVERT_Y`) and to adjust the gesture thresholds next to them (tap slop, swipe distances, minimum tap time). Touching the home key should print `home` with raw coordinates near 85, 360.
 - **Which physical button is "top".** Use Swap buttons if needed.
-- **Battery % curve.** It is a rough LiPo table; adjust it in `batteryPct()`.
+- **Battery % curve.** It is a rough LiPo table; adjust it in `batteryPct()`. The low-battery cutoff is `BAT_CUTOFF_MV` in `src/config.h`.
 - **Display colours and offset.** If colours look inverted or the image is shifted, check `invert` / `offset_x` in `src/lgfx_tdisplay.h`.

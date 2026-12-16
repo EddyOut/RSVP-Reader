@@ -2,6 +2,7 @@
 // then serves the upload page (web/index.html, embedded gzipped at build time).
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_random.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include <LittleFS.h>
@@ -15,37 +16,28 @@ static String ipStr;
 static uint32_t evCount = 0;
 static String lastEv;
 
+// A book arrives as two uploads: the text, then its index (title, chapters).
+// The text is parked as /b/<id>.txt.new and nothing replaces the book already
+// on the reader until the index has arrived too. A failed or abandoned upload
+// therefore leaves the old copy untouched.
 static File upFile;
-static String upTmp, upFinal, upErr, upKind, upId;
+static String upTmp, upErr, upKind, upId;
 static const size_t UPBUF = 16384;
 static uint8_t* upBuf = nullptr;
-static size_t upBufN = 0;
+static size_t upBufN = 0, upTotal = 0, upLimit = 0;
+static bool upSeen = false;  // this request carried a file part
+static bool joinFailed = false;
+static uint32_t lastReq = 0;  // when the page last asked for anything
+static const char REFUSED[] = "Refused. Open this page at the address shown on the reader's screen.";
 
+static String stagedTxt(const String& id) { return "/b/" + id + ".txt.new"; }
 
-static volatile uint32_t staJoins = 0, staLeaves = 0, probeReqs = 0;
-static volatile int lastLeaveReason = -1;
-static uint32_t apStartedAt = 0;
-
-static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
-  switch (event) {
-    case ARDUINO_EVENT_WIFI_AP_STACONNECTED: staJoins++; break;
-    case ARDUINO_EVENT_WIFI_AP_STADISCONNECTED:
-      staLeaves++;
-      lastLeaveReason = 0;
-      break;
-    default: break;
-  }
-}
-
-uint32_t webStaJoins() { return staJoins; }
-uint32_t webStaLeaves() { return staLeaves; }
-uint32_t webProbeReqs() { return probeReqs; }
-int webLastLeaveReason() { return lastLeaveReason; }
-uint32_t webApAgeSec() { return apStartedAt ? (millis() - apStartedAt) / 1000 : 0; }
 int webStaCount() { return apMode ? WiFi.softAPgetStationNum() : 0; }
 
+uint32_t webIdleMs() { return millis() - lastReq; }
 String webIP() { return ipStr; }
 bool webIsAP() { return apMode; }
+bool webJoinFailed() { return joinFailed; }
 uint32_t webEventCount() { return evCount; }
 String webLastEvent() { return lastEv; }
 
@@ -53,6 +45,26 @@ static bool validId(const String& s) {
   if (s.length() < 4 || s.length() > 16) return false;
   for (size_t i = 0; i < s.length(); i++) if (!isxdigit((uint8_t)s[i])) return false;
   return true;
+}
+
+// The API answers only when it is addressed by the reader's own address or
+// name. A request that arrives under any other name got here through DNS that
+// somebody else controls (DNS rebinding), whatever its Origin says.
+static bool ownHost() {
+  String h = srv->hostHeader();
+  h.toLowerCase();
+  if (h.endsWith(":80")) h.remove(h.length() - 3);
+  return h == (apMode ? WiFi.softAPIP() : WiFi.localIP()).toString() || h == MDNS_NAME ".local";
+}
+
+// Refuse state-changing requests that a page on another site told the browser
+// to send. Browsers attach Origin to cross-site POSTs; it must name this host.
+static bool sameOrigin() {
+  if (!ownHost()) return false;
+  String origin = srv->header("Origin");
+  if (!origin.length()) return true;  // not a browser cross-site request
+  int i = origin.indexOf("://");
+  return i >= 0 && origin.substring(i + 3).equalsIgnoreCase(srv->hostHeader());
 }
 
 static bool flushBuf() {
@@ -63,28 +75,34 @@ static bool flushBuf() {
   return ok;
 }
 
-static size_t fileSize(const String& p) {
-  File f = LittleFS.open(p, "r");
-  if (!f) return 0;
-  size_t s = f.size();
-  f.close();
-  return s;
-}
-
 static void handleUpload() {
   HTTPUpload& u = srv->upload();
+  lastReq = millis();
   if (u.status == UPLOAD_FILE_START) {
+    if (upFile) upFile.close();
+    upSeen = true;
     upErr = "";
+    upTmp = "";
     upBufN = 0;
+    upTotal = 0;
     upId = srv->arg("id");
     upKind = srv->arg("kind");
+    if (!sameOrigin()) { upErr = REFUSED; return; }
     if (!validId(upId) || (upKind != "txt" && upKind != "json")) { upErr = "Bad id or kind"; return; }
-    size_t sz = (size_t)srv->arg("size").toInt();
-    if (upKind == "txt" && sz > MAX_BOOK_BYTES) { upErr = "Book too large (max 3 MB of text)"; return; }
-    upFinal = "/b/" + upId + "." + upKind;
-    upTmp = upFinal + ".tmp";
-    size_t freeB = LittleFS.totalBytes() - LittleFS.usedBytes() + fileSize(upFinal);
-    if (sz + 65536 > freeB) { upErr = "Not enough space on the reader. Delete a book first."; return; }
+    upLimit = upKind == "txt" ? MAX_BOOK_BYTES : MAX_META_BYTES;
+    long claim = srv->arg("size").toInt();
+    if (claim <= 0) { upErr = "Missing size"; return; }
+    size_t sz = (size_t)claim;
+    if (sz > upLimit) { upErr = upKind == "txt" ? "Book too large (max 3 MB of text)" : "Chapter list too large"; return; }
+    upLimit = sz;  // room is reserved for what the request says it carries, so hold it to that
+    if (upKind == "json" && !LittleFS.exists(stagedTxt(upId))) { upErr = "The book text did not arrive first. Please try again."; return; }
+    if (upKind == "txt") LittleFS.remove(stagedTxt(upId));  // text left by an earlier attempt that never got its index
+    upTmp = "/b/" + upId + "." + upKind + ".tmp";
+    // The copy already on the reader stays until the new one is complete, so
+    // the new one needs room of its own.
+    // The text leaves headroom for its index and for saving reading positions.
+    size_t freeB = LittleFS.totalBytes() - LittleFS.usedBytes();
+    if (sz + (upKind == "txt" ? 65536 : 8192) > freeB) { upErr = "Not enough space on the reader. Delete a book first."; return; }
     if (!upBuf) upBuf = (uint8_t*)malloc(UPBUF);
     if (!upBuf) { upErr = "Out of memory"; return; }
     upFile = LittleFS.open(upTmp, "w");
@@ -93,6 +111,8 @@ static void handleUpload() {
     if (upErr.length() || !upFile) return;
     size_t n = u.currentSize;
     const uint8_t* d = u.buf;
+    upTotal += n;
+    if (upTotal > upLimit) { upErr = "Upload is larger than it said it would be"; return; }
     while (n) {
       size_t c = min(n, UPBUF - upBufN);
       memcpy(upBuf + upBufN, d, c);
@@ -106,18 +126,32 @@ static void handleUpload() {
       if (!upErr.length() && !flushBuf()) upErr = "Write failed (storage full?)";
       upFile.close();
     }
-    if (upErr.length()) { LittleFS.remove(upTmp); return; }
-    LittleFS.remove(upFinal);
-    if (!LittleFS.rename(upTmp, upFinal)) upErr = "Rename failed";
+    if (!upErr.length() && upTotal == 0) upErr = "Empty upload";
+    if (!upErr.length() && !storageWrote(upTmp, upTotal)) upErr = "Write failed (storage full?)";
+    if (upErr.length()) {
+      if (upTmp.length()) LittleFS.remove(upTmp);
+      return;
+    }
+    if (upKind == "txt") {
+      if (!storageReplace(upTmp, stagedTxt(upId))) upErr = "Rename failed";
+      return;
+    }
+    // Index arrived: put both halves in place, text first. A power cut
+    // between the two renames leaves a new book as text only (removed by the
+    // sweep at the next start) or a replaced book with its old chapter list
+    // (uploading it again puts that right).
+    if (!storageReplace(stagedTxt(upId), "/b/" + upId + ".txt") || !storageReplace(upTmp, "/b/" + upId + ".json")) upErr = "Rename failed";
   } else if (u.status == UPLOAD_FILE_ABORTED) {
     if (upFile) upFile.close();
-    LittleFS.remove(upTmp);
+    if (upTmp.length()) LittleFS.remove(upTmp);
     upErr = "Upload aborted";
   }
 }
 
 static void handleUploadDone() {
-  if (upErr.length()) { srv->send(500, "text/plain", upErr); return; }
+  if (!upSeen) { srv->send(400, "text/plain", "No file in the request"); return; }
+  upSeen = false;
+  if (upErr.length()) { srv->send(upErr == REFUSED ? 403 : 500, "text/plain", upErr); return; }
   if (upKind == "json") {
     String title = upId;
     for (auto& b : listBooks()) if (b.id == upId) title = b.title;
@@ -128,12 +162,15 @@ static void handleUploadDone() {
 }
 
 static void handleRoot() {
+  lastReq = millis();
   srv->sendHeader("Content-Encoding", "gzip");
   srv->sendHeader("Cache-Control", "no-cache");
   srv->send_P(200, "text/html", (const char*)WEB_INDEX_GZ, WEB_INDEX_GZ_LEN);
 }
 
 static void handleInfo() {
+  lastReq = millis();
+  if (!ownHost()) { srv->send(403, "text/plain", REFUSED); return; }
   JsonDocument doc;
   doc["total"] = LittleFS.totalBytes();
   doc["used"] = LittleFS.usedBytes();
@@ -142,13 +179,15 @@ static void handleInfo() {
   doc["savedSsid"] = settings.wifiSsid;
   doc["ip"] = ipStr;
   doc["maxBook"] = MAX_BOOK_BYTES;
-  doc["version"] = FW_VERSION;
+  doc["version"] = fwVersionFull();
   String out;
   serializeJson(doc, out);
   srv->send(200, "application/json", out);
 }
 
 static void handleBooks() {
+  lastReq = millis();
+  if (!ownHost()) { srv->send(403, "text/plain", REFUSED); return; }
   JsonDocument doc;
   JsonArray a = doc.to<JsonArray>();
   for (auto& b : listBooks()) {
@@ -166,6 +205,8 @@ static void handleBooks() {
 }
 
 static void handleDelete() {
+  lastReq = millis();
+  if (!sameOrigin()) { srv->send(403, "text/plain", REFUSED); return; }
   String id = srv->arg("id");
   if (!validId(id)) { srv->send(400, "text/plain", "Bad id"); return; }
   if (!deleteBook(id)) { srv->send(404, "text/plain", "Not found"); return; }
@@ -175,22 +216,37 @@ static void handleDelete() {
 }
 
 static void handleWifi() {
-  settings.wifiSsid = srv->arg("ssid");
-  settings.wifiPass = srv->arg("pass");
-  settings.wifiSsid.trim();
+  lastReq = millis();
+  if (!sameOrigin()) { srv->send(403, "text/plain", REFUSED); return; }
+  String ssid = srv->arg("ssid"), pass = srv->arg("pass");
+  ssid.trim();
+  if (ssid.length() > 32) { srv->send(400, "text/plain", "Network name is too long (32 characters at most)."); return; }
+  if (ssid.length() && pass.length() && (pass.length() < 8 || pass.length() > 63)) { srv->send(400, "text/plain", "A Wi-Fi password is 8 to 63 characters."); return; }
+  settings.wifiSsid = ssid;
+  settings.wifiPass = ssid.length() ? pass : String();
   saveSettings();
   lastEv = settings.wifiSsid.length() ? "Saved Wi-Fi: " + settings.wifiSsid : "Forgot saved Wi-Fi";
   evCount++;
   srv->send(200, "text/plain", settings.wifiSsid.length() ? "Saved. The reader will join this network next time you start Wi-Fi upload." : "Saved Wi-Fi forgotten.");
 }
 
+// Hotspot password: generated once per device and shown on the reader's
+// screen. An open hotspot would send everything in the clear, including a home
+// Wi-Fi password typed into the upload page. Made here, with the radio already
+// on, because that is when the hardware random number generator has entropy.
+static void ensureApPass() {
+  if (settings.apPass.length() == AP_PASS_LEN) return;
+  static const char ABC[] = "abcdefghjkmnpqrstuvwxyz23456789";  // no 0/o, 1/l/i
+  String p;
+  for (int i = 0; i < AP_PASS_LEN; i++) p += ABC[esp_random() % (sizeof ABC - 1)];
+  settings.apPass = p;
+  saveSettings();
+}
+
 bool webStart() {
   WiFi.persistent(false);
-  static bool eventsHooked = false;
-  if (!eventsHooked) { WiFi.onEvent(onWifiEvent); eventsHooked = true; }
-  staJoins = staLeaves = probeReqs = 0;
-  lastLeaveReason = -1;
   apMode = true;
+  joinFailed = false;
   if (settings.wifiSsid.length()) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(settings.wifiSsid.c_str(), settings.wifiPass.c_str());
@@ -199,6 +255,8 @@ bool webStart() {
     if (WiFi.status() == WL_CONNECTED) {
       apMode = false;
       ipStr = WiFi.localIP().toString();
+    } else {
+      joinFailed = true;
     }
   }
   if (apMode) {
@@ -209,13 +267,13 @@ bool webStart() {
     delay(500);
     WiFi.mode(WIFI_AP);
     delay(500);
+    ensureApPass();
     IPAddress apIP(192, 168, 4, 1);
     WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
-    bool ok = WiFi.softAP(AP_SSID, nullptr, 6, 0, 4);
+    bool ok = WiFi.softAP(AP_SSID, settings.apPass.c_str(), 6, 0, 4);
     delay(300);
     ipStr = WiFi.softAPIP().toString();
     if (!ok) ipStr += " (hotspot failed)";
-    apStartedAt = millis();
     WiFi.setSleep(false);
     esp_wifi_set_ps(WIFI_PS_NONE);
     esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW_HT20);
@@ -223,6 +281,8 @@ bool webStart() {
   MDNS.begin(MDNS_NAME);
   MDNS.addService("http", "tcp", 80);
   srv = new WebServer(80);
+  static const char* HEADERS[] = {"Origin"};
+  srv->collectHeaders(HEADERS, 1);
   srv->on("/", HTTP_GET, handleRoot);
   srv->on("/api/info", HTTP_GET, handleInfo);
   srv->on("/api/books", HTTP_GET, handleBooks);
@@ -232,6 +292,7 @@ bool webStart() {
   srv->onNotFound([]() { srv->send(404, "text/plain", "Not found"); });
   srv->begin();
   lastEv = "";
+  lastReq = millis();
   return !apMode;
 }
 
@@ -245,6 +306,7 @@ void webStop() {
     delete srv;
     srv = nullptr;
   }
+  if (upFile) upFile.close();
   if (upBuf) { free(upBuf); upBuf = nullptr; }
   MDNS.end();
   WiFi.softAPdisconnect(true);
