@@ -1060,6 +1060,7 @@ static void enterWifi() {
 static void exitWifi() {
   renderWifiStatus("Stopping Wi-Fi...");
   webStop();
+  storageSweep();    // an upload that never got its second half would otherwise hold its space until restart
   libValid = false;  // books may have been added or deleted
   if (wifiReopen.length() && bookExists(wifiReopen)) openBook(wifiReopen);
   else if (settings.lastBook.length() && bookExists(settings.lastBook)) openBook(settings.lastBook);

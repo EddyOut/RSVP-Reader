@@ -29,8 +29,19 @@ bool storageBegin() {
 // filesystem layer that refuses to; storageSweep() repairs the gap it leaves.
 bool storageReplace(const String& from, const String& to) {
   if (LittleFS.rename(from, to)) return true;
+  if (!LittleFS.exists(from)) return false;  // nothing to put in its place: keep what is there
   LittleFS.remove(to);
   return LittleFS.rename(from, to);
+}
+
+// Writes are buffered, so a full filesystem can show up only when the file is
+// closed, and close() does not report it. Check what actually reached flash.
+bool storageWrote(const String& path, size_t want) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  size_t got = f.size();
+  f.close();
+  return got == want;
 }
 
 static std::vector<String> listDir(const char* path) {
@@ -58,12 +69,17 @@ void storageSweep() {
     String tmp = "/s/" + n, fin = "/s/" + stem(n, 4);
     if (LittleFS.exists(fin) || !LittleFS.rename(tmp, fin)) LittleFS.remove(tmp);
   }
-  // Uploads that never finished. One is worth finishing instead: replacement
-  // text whose swap was cut off after the old text had been removed.
+  // Uploads that never finished. Two are worth finishing instead, because
+  // both halves had arrived and only the swap into place was cut off:
+  // replacement text whose old copy is already gone, and an index whose text
+  // is already in place.
   for (const String& n : books) {
     if (n.endsWith(".txt.new")) {
       String id = stem(n, 8);
       if (!LittleFS.exists(txtPath(id)) && LittleFS.exists(metaPath(id)) && LittleFS.rename("/b/" + n, txtPath(id))) continue;
+    } else if (n.endsWith(".json.tmp")) {
+      String id = stem(n, 9);
+      if (!LittleFS.exists(metaPath(id)) && LittleFS.exists(txtPath(id)) && LittleFS.rename("/b/" + n, metaPath(id))) continue;
     }
     if (n.endsWith(".tmp") || n.endsWith(".new")) LittleFS.remove("/b/" + n);
   }
@@ -276,7 +292,7 @@ void saveBookState() {
   size_t want = measureJson(doc);
   size_t wrote = serializeJson(doc, f);
   f.close();
-  if (wrote != want) { LittleFS.remove(tmp); return; }  // storage full: keep the last good save
+  if (wrote != want || !storageWrote(tmp, want)) { LittleFS.remove(tmp); return; }  // storage full: keep the last good save
   storageReplace(tmp, statePath(book.id));
 }
 

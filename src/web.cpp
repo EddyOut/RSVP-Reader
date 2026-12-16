@@ -90,15 +90,19 @@ static void handleUpload() {
     if (!sameOrigin()) { upErr = REFUSED; return; }
     if (!validId(upId) || (upKind != "txt" && upKind != "json")) { upErr = "Bad id or kind"; return; }
     upLimit = upKind == "txt" ? MAX_BOOK_BYTES : MAX_META_BYTES;
-    size_t sz = (size_t)srv->arg("size").toInt();
+    long claim = srv->arg("size").toInt();
+    if (claim <= 0) { upErr = "Missing size"; return; }
+    size_t sz = (size_t)claim;
     if (sz > upLimit) { upErr = upKind == "txt" ? "Book too large (max 3 MB of text)" : "Chapter list too large"; return; }
+    upLimit = sz;  // room is reserved for what the request says it carries, so hold it to that
     if (upKind == "json" && !LittleFS.exists(stagedTxt(upId))) { upErr = "The book text did not arrive first. Please try again."; return; }
     if (upKind == "txt") LittleFS.remove(stagedTxt(upId));  // text left by an earlier attempt that never got its index
     upTmp = "/b/" + upId + "." + upKind + ".tmp";
     // The copy already on the reader stays until the new one is complete, so
     // the new one needs room of its own.
+    // The text leaves headroom for its index and for saving reading positions.
     size_t freeB = LittleFS.totalBytes() - LittleFS.usedBytes();
-    if (sz + 65536 > freeB) { upErr = "Not enough space on the reader. Delete a book first."; return; }
+    if (sz + (upKind == "txt" ? 65536 : 8192) > freeB) { upErr = "Not enough space on the reader. Delete a book first."; return; }
     if (!upBuf) upBuf = (uint8_t*)malloc(UPBUF);
     if (!upBuf) { upErr = "Out of memory"; return; }
     upFile = LittleFS.open(upTmp, "w");
@@ -108,7 +112,7 @@ static void handleUpload() {
     size_t n = u.currentSize;
     const uint8_t* d = u.buf;
     upTotal += n;
-    if (upTotal > upLimit) { upErr = "Upload is larger than it said it would be"; return; }  // the size= argument is only a claim
+    if (upTotal > upLimit) { upErr = "Upload is larger than it said it would be"; return; }
     while (n) {
       size_t c = min(n, UPBUF - upBufN);
       memcpy(upBuf + upBufN, d, c);
@@ -123,6 +127,7 @@ static void handleUpload() {
       upFile.close();
     }
     if (!upErr.length() && upTotal == 0) upErr = "Empty upload";
+    if (!upErr.length() && !storageWrote(upTmp, upTotal)) upErr = "Write failed (storage full?)";
     if (upErr.length()) {
       if (upTmp.length()) LittleFS.remove(upTmp);
       return;

@@ -43,7 +43,8 @@ bool GestureRecognizer::feed(uint32_t now, TouchKind kind, int16_t x, int16_t y,
       case DRAG: {
         int dx = lx_ - x0_, dy = ly_ - y0_;
         GestureType t = G_CANCEL;
-        if (abs(dy) >= SWIPE_V_PX && abs(dy) > abs(dx)) t = dy < 0 ? G_SWIPE_UP : G_SWIPE_DOWN;
+        if (held_) {}  // the hold was this contact's action; the drag after it only scrolls
+        else if (abs(dy) >= SWIPE_V_PX && abs(dy) > abs(dx)) t = dy < 0 ? G_SWIPE_UP : G_SWIPE_DOWN;
         else if (abs(dx) >= SWIPE_H_PX && abs(dx) >= abs(dy)) t = dx < 0 ? G_SWIPE_LEFT : G_SWIPE_RIGHT;
         out = make(t, x0_, y0_, (int16_t)dx, (int16_t)dy);
         return true;
@@ -61,6 +62,7 @@ bool GestureRecognizer::feed(uint32_t now, TouchKind kind, int16_t x, int16_t y,
   switch (state_) {
     case IDLE:
       t0_ = now;
+      held_ = false;
       if (locked_) state_ = SWALLOW;
       else if (kind == TOUCH_HOME) state_ = HOME_PENDING;
       else { state_ = PENDING; lx_ = x; ly_ = y; }
@@ -94,7 +96,19 @@ bool GestureRecognizer::feed(uint32_t now, TouchKind kind, int16_t x, int16_t y,
       }
       if (now - t0_ >= LONG_PRESS_MS) {
         state_ = HELD;
+        held_ = true;
         out = make(G_HOLD, x0_, y0_);
+        return true;
+      }
+      return false;
+
+    case HELD:  // a finger that rested and then moves can still scroll
+      if (kind != TOUCH_POINT) { state_ = SWALLOW; return false; }
+      if (abs(x - x0_) > TAP_SLOP_PX || abs(y - y0_) > TAP_SLOP_PX) {
+        state_ = DRAG;
+        out = make(G_DRAG, x, y, (int16_t)(x - x0_), (int16_t)(y - y0_));
+        lx_ = x;
+        ly_ = y;
         return true;
       }
       return false;
@@ -116,7 +130,6 @@ bool GestureRecognizer::feed(uint32_t now, TouchKind kind, int16_t x, int16_t y,
       if (kind != TOUCH_HOME) state_ = SWALLOW;
       return false;
 
-    case HELD:
     case SWALLOW:
       return false;
   }

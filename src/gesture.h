@@ -22,7 +22,7 @@ enum GestureType : uint8_t {
   G_DOWN,         // a contact lasted long enough to count; (x, y) is where it settled
   G_DRAG,         // the finger moved past the tap slop; (dx, dy) is movement since the last event
   G_TAP,          // lifted without moving; (x, y) is the same point G_DOWN reported
-  G_HOLD,         // held still for the long-press time; nothing more follows for this contact
+  G_HOLD,         // held still for the long-press time; only drags can follow, never a tap or swipe
   G_CANCEL,       // the contact ended without being a tap or a swipe
   G_SWIPE_UP,     // lifted after a drag; (x, y) is where it started, (dx, dy) the total travel
   G_SWIPE_DOWN,
@@ -56,6 +56,7 @@ class GestureRecognizer {
   uint32_t seen_ = 0;       // last sample of this contact
   uint32_t lockUntil_ = 0;
   bool locked_ = false;
+  bool held_ = false;       // this contact has already reported a hold
   int16_t x0_ = 0, y0_ = 0;  // where the press settled (origin for slop and swipes)
   int16_t lx_ = 0, ly_ = 0;  // last position reported
 };

@@ -47,6 +47,7 @@ extern Book book;
 bool storageBegin();
 void storageSweep();      // remove leftovers from interrupted uploads and saves
 bool storageReplace(const String& from, const String& to);  // rename over an existing file
+bool storageWrote(const String& path, size_t want);         // the file on flash has exactly this many bytes
 void loadSettings();
 void saveSettings();
 void saveStats();

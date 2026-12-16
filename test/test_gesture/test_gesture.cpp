@@ -110,6 +110,16 @@ void test_hold() {
   lift();
   TEST_ASSERT_EQUAL(0, count(G_TAP));  // a hold does not also tap
 }
+void test_rest_then_drag_scrolls_without_swiping() {  // a finger that paused on a list before scrolling
+  hold(TOUCH_POINT, 100, 140, LONG_PRESS_MS + 100);
+  TEST_ASSERT_EQUAL(G_HOLD, last());
+  dragTo(100, 140, 100, 60);
+  TEST_ASSERT_TRUE(count(G_DRAG) > 0);
+  lift();
+  TEST_ASSERT_EQUAL(G_CANCEL, last());  // the hold was the action: no swipe, no tap
+  TEST_ASSERT_EQUAL(0, count(G_SWIPE_UP));
+  TEST_ASSERT_EQUAL(0, count(G_TAP));
+}
 void test_missed_report_does_not_split_a_touch() {
   hold(TOUCH_POINT, 150, 60, 60);
   hold(TOUCH_NONE, 0, 0, 2 * TOUCH_POLL_MS);  // shorter than the release time
@@ -176,6 +186,7 @@ int main() {
   RUN_TEST(test_drag_deltas_add_up);
   RUN_TEST(test_swipes);
   RUN_TEST(test_hold);
+  RUN_TEST(test_rest_then_drag_scrolls_without_swiping);
   RUN_TEST(test_missed_report_does_not_split_a_touch);
   RUN_TEST(test_home_tap);
   RUN_TEST(test_home_brush_and_resting_thumb_ignored);

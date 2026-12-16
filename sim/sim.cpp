@@ -209,6 +209,8 @@ int main(int argc, char** argv) {
   writeFile("/b/a1b2c3d4.txt.new", "staged");                    // staged text never committed
   writeFile("/b/c0ffee00.json", "{\"title\":\"Zebra Crossing\",\"author\":\"\",\"words\":4,\"chapters\":[]}");
   writeFile("/b/c0ffee00.txt.new", "new text of this book");      // replacement cut off after the old text was removed
+  writeFile("/b/feedf00d.txt", "text that is already in place");  // new book cut off between its two renames
+  writeFile("/b/feedf00d.json.tmp", "{\"title\":\"Yonder\",\"author\":\"\",\"words\":6,\"chapters\":[]}");
   writeFile("/s/33333333.json", "{\"pos\":5}");                  // state of a deleted book
   writeFile("/s/0badf00d.json.tmp", "{\"pos\":777,\"bm\":[]}");  // save cut off after the old file was removed
   writeFile("/s/deadbeef.json.tmp", "{\"pos\":1,");              // save cut off mid-write, old file still there
@@ -221,6 +223,7 @@ int main(int argc, char** argv) {
     check(!exists("/b/a1b2c3d4.txt.tmp") && !exists("/b/a1b2c3d4.txt.new"), "upload leftovers are removed");
     check(exists("/b/a1b2c3d4.txt") && exists("/b/a1b2c3d4.json") && exists("/b/0badf00d.txt") && exists("/b/deadbeef.json"), "complete books are kept");
     check(exists("/b/c0ffee00.txt") && !exists("/b/c0ffee00.txt.new") && exists("/b/c0ffee00.json"), "an interrupted book replacement is completed");
+    check(exists("/b/feedf00d.json") && exists("/b/feedf00d.txt") && !exists("/b/feedf00d.json.tmp"), "an upload cut off between its two renames is completed");
     check(!exists("/s/33333333.json"), "state of a deleted book is removed");
     check(readFile("/s/0badf00d.json").find("777") != std::string::npos && !exists("/s/0badf00d.json.tmp"), "interrupted state save is completed");
     check(readFile("/s/deadbeef.json").find("900") != std::string::npos && !exists("/s/deadbeef.json.tmp"), "half-written state save is discarded, old state kept");
