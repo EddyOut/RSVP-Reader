@@ -11,3 +11,6 @@ src/build_info.h
 # PC simulator output (sim/run.sh)
 sim/build/
 sim/out/
+
+# Python bytecode (case/rsvp_case.py)
+__pycache__/
