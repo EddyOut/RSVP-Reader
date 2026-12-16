@@ -93,7 +93,10 @@
 #define MAX_BOOK_BYTES (3UL * 1024UL * 1024UL)  // clean text per book (loaded into PSRAM)
 #define MAX_META_BYTES (256UL * 1024UL)         // title, author and chapter list
 #define AP_SSID "RSVP-Reader"
-#define AP_PASS_LEN 10        // hotspot password length (generated once per device)
+// Hotspot password. Left empty, each reader makes its own the first time
+// Wi-Fi upload starts: eight easy-to-type lowercase letters (see appass.h).
+// To choose the password yourself, put 8 to 63 characters here.
+#define AP_PASSWORD ""
 #define MDNS_NAME "rsvp-reader"
 #define WIFI_CONNECT_MS 12000
 #define WIFI_IDLE_MS (10UL * 60UL * 1000UL)     // Wi-Fi upload closes itself after this long with no requests

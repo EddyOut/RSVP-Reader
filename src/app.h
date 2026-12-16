@@ -12,7 +12,7 @@ struct Settings {
   bool flip = false;
   bool swapButtons = false;
   String wifiSsid, wifiPass;
-  String apPass;            // hotspot password, generated once per device
+  String apPass;            // hotspot password: generated once per device, or AP_PASSWORD
   String lastBook;
   uint64_t statWords = 0;   // words shown while playing (all books)
   uint64_t statMs = 0;      // time spent playing
