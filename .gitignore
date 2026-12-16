@@ -3,3 +3,11 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+
+# Generated at build time (scripts/embed_web.py, scripts/version.py)
+src/web_index.h
+src/build_info.h
+
+# PC simulator output (sim/run.sh)
+sim/build/
+sim/out/

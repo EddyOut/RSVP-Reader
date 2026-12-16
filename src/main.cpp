@@ -1,11 +1,13 @@
-// RSVP Reader v1 for the LilyGO T-Display-S3 (touch).
+// RSVP Reader for the LilyGO T-Display-S3 (touch).
 // One word at a time, red focus letter at a fixed position, books from EPUB via Wi-Fi.
 #include <Arduino.h>
 #include <esp_sleep.h>
+#include <esp_idf_version.h>
 #include <driver/rtc_io.h>
 #include <algorithm>
 #include "lgfx_tdisplay.h"
 #include "app.h"
+#include "build_info.h"
 
 using lgfx::textdatum_t;
 
@@ -22,35 +24,46 @@ static constexpr uint16_t C_BG = 0x0000;
 static constexpr uint16_t C_FG = 0xFFFF;
 static constexpr uint16_t C_RED = rgb(255, 55, 45);
 static constexpr uint16_t C_DIM = rgb(120, 120, 120);
+static constexpr uint16_t C_LIGHT = rgb(200, 200, 200);
 static constexpr uint16_t C_DARK = rgb(40, 40, 40);
 static constexpr uint16_t C_ACC = rgb(255, 170, 40);
 static constexpr uint16_t C_SEL = rgb(28, 56, 104);
+static constexpr uint16_t C_PRESS = rgb(56, 104, 184);  // a control while a finger is on it
 static constexpr uint16_t C_GREEN = rgb(80, 200, 90);
 static constexpr uint16_t C_BTN = rgb(55, 55, 55);
 
 static const uint16_t SLEEP_MIN[] = {1, 2, 5, 10, 30, 0};  // 0 = never
 static const uint8_t BRIGHT[] = {40, 90, 160, 255};
 static const char* SIZE_NAMES[] = {"Small", "Medium", "Large"};
-static const lgfx::IFont* WORD_FONTS[] = {&fonts::DejaVu40, &fonts::DejaVu56, &fonts::DejaVu72};
+// The word-size setting picks one of the last three; the first two are only
+// fallbacks for words too long to fit at the chosen size.
+static const lgfx::IFont* WORD_FONTS[] = {&fonts::DejaVu18, &fonts::DejaVu24, &fonts::DejaVu40, &fonts::DejaVu56, &fonts::DejaVu72};
+static const int WORD_FONT_BASE = 2;
 static const lgfx::IFont* F_SMALL = &fonts::DejaVu12;
 static const lgfx::IFont* F_TEXT = &fonts::DejaVu18;
 static const lgfx::IFont* F_BIG = &fonts::DejaVu24;
 static const int PROG_H = 3;
 static const int HEADER_H = 26;
-static const int ROW_H = 28;
-static const int VISIBLE_ROWS = (SCREEN_H - HEADER_H - 2) / ROW_H;  // 5
+static const int ROW_H = 48;                    // about 6.4 mm: a fingertip can hit one row
+static const int LIST_AREA_H = SCREEN_H - HEADER_H;  // 144 px = 3 rows
+static const int BACK_W = 96;                   // touch width of the "< Back" button
+static const int BAR_H = 36;                    // touch height of the paused screen's buttons
 
 // ---------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------
-enum EvType : uint8_t { EV_A_SHORT = 1, EV_A_LONG, EV_B_SHORT, EV_B_LONG, EV_TAP, EV_HOLD, EV_SW_UP, EV_SW_DOWN, EV_SW_LEFT, EV_SW_RIGHT };
-struct Event { EvType t; int16_t x, y, d; };
+enum EvType : uint8_t {
+  EV_A_SHORT = 1, EV_A_LONG, EV_B_SHORT, EV_B_LONG,
+  EV_T_DOWN, EV_T_DRAG, EV_TAP, EV_HOLD, EV_T_CANCEL,
+  EV_SW_UP, EV_SW_DOWN, EV_SW_LEFT, EV_SW_RIGHT, EV_HOME
+};
+struct Event { EvType t; int16_t x, y, dx, dy; };
 static Event evq[16];
 static uint8_t evHead = 0, evTail = 0;
-static void pushEv(EvType t, int16_t x = 0, int16_t y = 0, int16_t d = 0) {
+static void pushEv(EvType t, int16_t x = 0, int16_t y = 0, int16_t dx = 0, int16_t dy = 0) {
   uint8_t n = (evHead + 1) & 15;
   if (n == evTail) return;
-  evq[evHead] = {t, x, y, d};
+  evq[evHead] = {t, x, y, dx, dy};
   evHead = n;
 }
 static bool popEv(Event& e) {
@@ -90,12 +103,11 @@ static void pollButtons() {
   }
 }
 
-// Touch
+// Touch. The driver validates each report, the recogniser (gesture.cpp) turns
+// the samples into gestures, and this maps them onto UI events.
 static bool touchOK = false;
-static int16_t lastRawX = -1, lastRawY = -1, lastTX = -1, lastTY = -1;
-static bool tDown = false, tLong = false;
-static int16_t tx0, ty0, tx1, ty1;
-static uint32_t tt0 = 0, tSeen = 0, tPoll = 0;
+static GestureRecognizer gest;
+static uint32_t tPoll = 0;
 
 static void mapTouch(int16_t rx, int16_t ry, int16_t& sx, int16_t& sy) {
   int16_t x = TOUCH_SWAP_XY ? ry : rx;
@@ -110,39 +122,36 @@ static void mapTouch(int16_t rx, int16_t ry, int16_t& sx, int16_t& sy) {
 static void pollTouch() {
   if (!touchOK) return;
   uint32_t now = millis();
-  if (now - tPoll < 12) return;
+  if (now - tPoll < TOUCH_POLL_MS) return;
   tPoll = now;
-  int16_t rx, ry, sx, sy;
-  if (touchRead(rx, ry)) {
-    mapTouch(rx, ry, sx, sy);
-    lastRawX = rx; lastRawY = ry; lastTX = sx; lastTY = sy;
-    tSeen = now;
-    if (!tDown) { tDown = true; tLong = false; tx0 = tx1 = sx; ty0 = ty1 = sy; tt0 = now; }
-    else { tx1 = sx; ty1 = sy; }
-    if (!tLong && now - tt0 >= LONG_PRESS_MS && abs(tx1 - tx0) < 16 && abs(ty1 - ty0) < 16) {
-      tLong = true;
-      pushEv(EV_HOLD, tx0, ty0);
-    }
-  } else if (tDown && now - tSeen > 60) {
-    tDown = false;
-    if (tLong) return;
-    int dx = tx1 - tx0, dy = ty1 - ty0;
-    if (abs(dy) >= 30 && abs(dy) > abs(dx)) pushEv(dy < 0 ? EV_SW_UP : EV_SW_DOWN, tx0, ty0, abs(dy));
-    else if (abs(dx) >= 40) pushEv(dx < 0 ? EV_SW_LEFT : EV_SW_RIGHT, tx0, ty0, abs(dx));
-    else pushEv(EV_TAP, tx0, ty0);
-  }
+  int16_t rx = 0, ry = 0, sx = 0, sy = 0;
+  TouchKind kind = touchRead(rx, ry);
+  if (kind == TOUCH_POINT) mapTouch(rx, ry, sx, sy);
+#if TOUCH_TRACE
+  if (kind != TOUCH_NONE) Serial.printf("touch %lu %s raw %d,%d screen %d,%d\n", (unsigned long)now, kind == TOUCH_HOME ? "home" : "point", rx, ry, sx, sy);
+#endif
+  static const EvType MAP[] = {EV_T_CANCEL, EV_T_DOWN, EV_T_DRAG, EV_TAP, EV_HOLD, EV_T_CANCEL, EV_SW_UP, EV_SW_DOWN, EV_SW_LEFT, EV_SW_RIGHT, EV_HOME};
+  Gesture g;
+  if (!gest.feed(now, kind, sx, sy, g)) return;
+#if TOUCH_TRACE
+  Serial.printf("gesture %d at %d,%d d %d,%d\n", (int)g.type, g.x, g.y, g.dx, g.dy);
+#endif
+  pushEv(MAP[g.type], g.x, g.y, g.dx, g.dy);
 }
 
 // ---------------------------------------------------------------------------
 // Battery
 // ---------------------------------------------------------------------------
 static uint32_t batMv = 0, batT = 0;
+static uint8_t batLowReads = 0;
 static void readBattery(bool force = false) {
   if (!force && millis() - batT < 10000) return;
   batT = millis();
   uint32_t s = 0;
   for (int i = 0; i < 8; i++) s += analogReadMilliVolts(PIN_BAT_VOLT);
   batMv = s / 8 * 2;  // 1/2 divider
+  if (batMv > BAT_PRESENT_MV && batMv < BAT_CUTOFF_MV) { if (batLowReads < 255) batLowReads++; }
+  else batLowReads = 0;
 }
 static int batteryPct() {
   static const uint16_t mv[] = {3300, 3600, 3700, 3800, 3900, 4000, 4100, 4200};
@@ -171,16 +180,23 @@ static void drawBattery(int xr, int y) {  // xr = right edge
 // ---------------------------------------------------------------------------
 // UI state
 // ---------------------------------------------------------------------------
-enum Screen { SCR_READER, SCR_LIST, SCR_WIFI, SCR_TOUCHTEST };
-enum ListKind { L_MAIN, L_LIBRARY, L_CHAPTERS, L_BOOKMARKS, L_SETTINGS, L_STATS };
-struct Row { String l, r; uint16_t lc, rc; int id; };
+enum Screen { SCR_READER, SCR_LIST, SCR_WIFI };
+enum ListKind { L_MAIN, L_LIBRARY, L_CHAPTERS, L_BOOKMARKS, L_SETTINGS, L_DEVICE, L_ABOUT, L_STATS };
+enum RowStyle : uint8_t { ROW_PLAIN, ROW_STEPPER };
+struct Row { String l, r, sub; uint16_t lc, rc; int id; RowStyle style; };
 
 static Screen screen = SCR_READER;
 static ListKind listKind = L_MAIN;
 static std::vector<Row> rows;
-static int sel = 0, topRow = 0, pendingConfirm = -1;
+static int sel = 0, scrollPx = 0, pendingConfirm = -1;
 static std::vector<BookInfo> lib;
+static bool libValid = false;  // the library is rescanned only after it can have changed
 static String listTitle;
+
+// What the finger is resting on, so it can be drawn pressed before it fires.
+static int pressRow = -1;      // list row
+static bool pressBack = false; // "< Back" in a list header
+static int pressBtn = 0;       // paused screen: 1 = Menu, 2 = + Bookmark
 
 static bool playing = false;
 static uint32_t nextAt = 0, playT0 = 0, lastSave = 0, lastInput = 0;
@@ -194,10 +210,35 @@ static uint32_t lastWebEv = 0;
 
 static void toast(const String& m, uint32_t ms = 1400) { toastMsg = m; toastUntil = millis() + ms; dirty = true; }
 
+static void clearPress() {
+  if (pressRow >= 0 || pressBack || pressBtn) dirty = true;
+  pressRow = -1;
+  pressBack = false;
+  pressBtn = 0;
+}
+
+// Called on every screen change: the touch that caused it, and any that lands
+// in the next moment, must not act on the screen that just appeared.
+static void touchLock() {
+  gest.suppress(millis(), INPUT_LOCK_MS);
+  clearPress();
+}
+
+String fwVersionFull() {
+  String s = FW_VERSION " build " + String(FW_BUILD_NUM) + " (" FW_GIT_SHA;
+  if (FW_GIT_DIRTY) s += ", modified";
+  return s + ")";
+}
+
 static String fmtDuration(uint32_t minutes) {
   char b[24];
   if (minutes >= 60) snprintf(b, sizeof b, "%luh %02lum", (unsigned long)(minutes / 60), (unsigned long)(minutes % 60));
   else snprintf(b, sizeof b, "%lum", (unsigned long)minutes);
+  return String(b);
+}
+static String fmtMB(size_t bytes) {
+  char b[16];
+  snprintf(b, sizeof b, "%.1f", bytes / 1048576.0);
   return String(b);
 }
 static int pctOf(uint32_t pos, uint32_t total) { return total ? (int)((uint64_t)pos * 100 / total) : 0; }
@@ -209,9 +250,9 @@ static uint32_t minutesLeft() {
 
 // Fit text into maxw pixels with the current font, adding ".." if cut.
 static String fitText(const String& s, int maxw) {
-  if (canvas.textWidth(s) <= maxw) return s;
+  if (canvas.textWidth(s.c_str()) <= maxw) return s;
   String t = s;
-  while (t.length() > 1 && canvas.textWidth(t + "..") > maxw) t.remove(t.length() - 1);
+  while (t.length() > 1 && canvas.textWidth((t + "..").c_str()) > maxw) t.remove(t.length() - 1);
   return t + "..";
 }
 
@@ -244,6 +285,7 @@ static void startPlay() {
   if (!book.loaded) return;
   if (book.pos + 1 >= book.wordCount) { toast("End of book"); return; }
   playing = true;
+  clearPress();
   ramp = RAMP_WORDS;
   playT0 = millis();
   lastSave = millis();
@@ -266,6 +308,17 @@ static void jumpTo(uint32_t w) {
   ramp = RAMP_WORDS;
   if (playing) nextAt = millis() + wordDelay(book.pos);
   dirty = true;
+}
+
+// A jump from a menu (chapter, bookmark). Remembers where you were so a wrong
+// pick can be undone with "Back to previous spot".
+static void jumpFromMenu(uint32_t w) {
+  if (!book.loaded) return;
+  uint32_t from = book.pos;
+  jumpTo(w);
+  uint32_t d = from > book.pos ? from - book.pos : book.pos - from;
+  if (d > UNDO_MIN_WORDS) book.prev = from;
+  saveBookState();
 }
 
 static void rewindSentence() {
@@ -319,12 +372,13 @@ static void drawProgressBar() {
 static void drawToast() {
   if (!toastUntil) return;
   canvas.setFont(F_TEXT);
-  int w = canvas.textWidth(toastMsg) + 20;
+  String msg = fitText(toastMsg, SCREEN_W - 28);
+  int w = canvas.textWidth(msg.c_str()) + 20;
   int x = (SCREEN_W - w) / 2, y = SCREEN_H - 40;
   canvas.fillRoundRect(x, y, w, 26, 6, C_SEL);
   canvas.setTextDatum(textdatum_t::middle_center);
   canvas.setTextColor(C_FG);
-  canvas.drawString(toastMsg, SCREEN_W / 2, y + 13);
+  canvas.drawString(msg.c_str(), SCREEN_W / 2, y + 13);
 }
 
 static void drawWord(const char* w, int cy) {
@@ -343,15 +397,16 @@ static void drawWord(const char* w, int cy) {
   mid[0] = w[orp]; mid[1] = 0;
   strncpy(suf, w + orp + 1, sizeof suf - 1); suf[sizeof suf - 1] = 0;
 
-  int fi = settings.fontSize, wp = 0, wo = 0, ws = 0, x0 = 0;
+  // Largest font, from the chosen size down, that keeps the focus letter on
+  // its mark with the whole word on screen.
+  int fi = WORD_FONT_BASE + settings.fontSize, wp = 0, wo = 0, ws = 0, x0 = 0;
   for (; fi >= 0; fi--) {
     canvas.setFont(WORD_FONTS[fi]);
     wp = canvas.textWidth(pre); wo = canvas.textWidth(mid); ws = canvas.textWidth(suf);
     x0 = ORP_X - wp - wo / 2;
     if (x0 >= 2 && x0 + wp + wo + ws <= SCREEN_W - 2) break;
   }
-  if (fi < 0) {  // very long word: smallest font, shift so it fits
-    fi = 0;
+  if (fi < 0) {  // too long even at the smallest font: give up the mark and show as much as fits
     canvas.setFont(WORD_FONTS[0]);
     int total = wp + wo + ws;
     x0 = total <= SCREEN_W - 4 ? constrain(x0, 2, SCREEN_W - 2 - total) : 2;
@@ -367,7 +422,7 @@ static void drawWord(const char* w, int cy) {
 
 static void drawPlaying() {
   const int cy = 88;
-  canvas.setFont(WORD_FONTS[settings.fontSize]);
+  canvas.setFont(WORD_FONTS[WORD_FONT_BASE + settings.fontSize]);
   int half = canvas.fontHeight() / 2 + 6;
   canvas.drawFastHLine(24, cy - half, SCREEN_W - 48, C_DARK);
   canvas.drawFastHLine(24, cy + half, SCREEN_W - 48, C_DARK);
@@ -426,14 +481,24 @@ static void drawContext(int x0, int y0, int x1, int maxLines) {
   }
 }
 
+// Paused-screen buttons. The drawn boxes are smaller than the touch areas.
+static const int BM_X0 = SCREEN_W - 134, BM_X1 = SCREEN_W - 32;
+static int pausedBtnAt(int x, int y) {
+  if (y >= BAR_H) return 0;
+  if (x < 84) return 1;
+  if (x >= BM_X0 && x < BM_X1) return 2;
+  return 0;
+}
+
 static void drawPaused() {
-  drawButton(2, 2, 62, 22, "Menu", C_BTN);
-  drawButton(SCREEN_W - 116, 2, 76, 22, "+ Bookmark", C_BTN);
-  drawBattery(SCREEN_W - 4, 7);
+  drawButton(2, 2, 70, 24, "Menu", pressBtn == 1 ? C_PRESS : C_BTN);
+  drawButton(BM_X0 + 4, 2, BM_X1 - BM_X0 - 8, 24, "+ Bookmark", pressBtn == 2 ? C_PRESS : C_BTN);
+  drawBattery(SCREEN_W - 4, 8);
   canvas.setFont(F_SMALL);
   canvas.setTextColor(C_DIM);
   canvas.setTextDatum(textdatum_t::middle_center);
-  canvas.drawString(fitText(book.title, SCREEN_W - 196), 68 + (SCREEN_W - 196) / 2, 14);
+  int tw = BM_X0 - 78;
+  canvas.drawString(fitText(book.title, tw).c_str(), 76 + tw / 2, 15);
 
   drawContext(8, 32, SCREEN_W - 8, 4);
 
@@ -452,7 +517,7 @@ static void drawPaused() {
   if (ci >= 0) {
     canvas.setTextDatum(textdatum_t::top_left);
     canvas.setTextColor(C_DIM);
-    canvas.drawString(fitText(book.chapters[ci].title, SCREEN_W - 16), 8, 147);
+    canvas.drawString(fitText(book.chapters[ci].title, SCREEN_W - 16).c_str(), 8, 147);
   }
 }
 
@@ -481,46 +546,63 @@ static void renderReader() {
 // ---------------------------------------------------------------------------
 // Lists (menus)
 // ---------------------------------------------------------------------------
-enum { M_CONT = 1, M_LIB, M_CHAP, M_BM, M_WIFI, M_SET, M_STATS, M_SLEEP };
-enum { S_WPM = 1, S_SIZE, S_SLEEP, S_BRIGHT, S_FLIP, S_SWAP, S_WIFI, S_FORGET, S_TOUCH, S_ABOUT };
+enum { M_CONT = 1, M_PREV, M_LIB, M_CHAP, M_BM, M_WIFI, M_SET, M_STATS, M_SLEEP };
+enum { S_WPM = 1, S_SIZE, S_DEVICE };
+enum { D_BRIGHT = 1, D_SLEEP, D_FLIP, D_SWAP, D_WIFI, D_FORGET, D_ABOUT };
 enum { T_WORDS = 1, T_TIME, T_AVG, T_SESSION, T_BOOK, T_RESET };
 
-static void addRow(const String& l, const String& r = "", int id = 0, uint16_t lc = C_FG, uint16_t rc = C_DIM) { rows.push_back({l, r, lc, rc, id}); }
+static void addRow(const String& l, const String& r = "", int id = 0, uint16_t lc = C_FG, uint16_t rc = C_DIM, const String& sub = "", RowStyle style = ROW_PLAIN) {
+  rows.push_back({l, r, sub, lc, rc, id, style});
+}
 
-static String bookmarkLabel(uint32_t p) {
-  int ci = chapterAt(p);
-  String s = String(pctOf(p, book.wordCount)) + "%  ";
-  if (ci >= 0) s += "Ch " + String(ci + 1) + "  ";
+static String bookmarkSnippet(uint32_t p) {
   char w[64];
   String snip;
-  for (uint32_t i = p; i < p + 4 && i < book.wordCount; i++) { wordText(i, w, sizeof w); snip += (snip.length() ? " " : "") + String(w); }
-  return s + "\"" + snip + "\"";
+  for (uint32_t i = p; i < p + 6 && i < book.wordCount; i++) { wordText(i, w, sizeof w); snip += (snip.length() ? " " : "") + String(w); }
+  return "\"" + snip + "\"";
 }
+static String bookmarkWhere(uint32_t p) {
+  int ci = chapterAt(p);
+  String s = String(pctOf(p, book.wordCount)) + "%";
+  if (ci >= 0) s += "   " + (book.chapters[ci].title.length() ? book.chapters[ci].title : "Chapter " + String(ci + 1));
+  return s;
+}
+
+// The cached library holds each book's position as it was on disk when it was
+// scanned. The open book's position lives in memory, so copy it across.
+static void syncLibPos() {
+  if (!book.loaded) return;
+  for (auto& b : lib) if (b.id == book.id) b.pos = book.pos;
+}
+
+static int maxScroll() { return max(0, (int)rows.size() * ROW_H - LIST_AREA_H); }
 
 static void buildList() {
   rows.clear();
   char b[48];
+  syncLibPos();
   switch (listKind) {
     case L_MAIN:
       listTitle = "Menu";
-      if (book.loaded) addRow("Continue reading", String(pctOf(book.pos, book.wordCount)) + "%", M_CONT, C_ACC);
+      if (book.loaded) addRow("Continue reading", String(pctOf(book.pos, book.wordCount)) + "%", M_CONT, C_ACC, C_DIM, book.title);
+      if (book.loaded && book.prev != NO_POS) addRow("Back to previous spot", String(pctOf(book.prev, book.wordCount)) + "%", M_PREV);
       addRow("Library", String(lib.size()) + (lib.size() == 1 ? " book" : " books"), M_LIB);
       if (book.loaded) addRow("Chapters", String(book.chapters.size()), M_CHAP);
       if (book.loaded) addRow("Bookmarks", String(book.bookmarks.size()), M_BM);
       addRow("Wi-Fi upload", "add books", M_WIFI);
-      addRow("Settings", "", M_SET);
-      addRow("Stats", "", M_STATS);
-      addRow("Sleep now", "", M_SLEEP);
+      addRow("Settings", ">", M_SET);
+      addRow("Stats", ">", M_STATS);
+      addRow(pendingConfirm == M_SLEEP ? "Choose again to sleep" : "Sleep now", "", M_SLEEP, pendingConfirm == M_SLEEP ? C_RED : C_FG);
       break;
     case L_LIBRARY:
       listTitle = "Library";
-      if (lib.empty()) addRow("No books yet - use Wi-Fi upload", "", 0, C_DIM);
+      if (lib.empty()) addRow("No books yet", "", 0, C_DIM, C_DIM, "Add one with Wi-Fi upload");
       for (size_t i = 0; i < lib.size(); i++)
-        addRow(lib[i].title, String(pctOf(lib[i].pos, lib[i].words)) + "%", (int)i + 1, (book.loaded && lib[i].id == book.id) ? C_ACC : C_FG);
+        addRow(lib[i].title, String(pctOf(lib[i].pos, lib[i].words)) + "%", (int)i + 1, (book.loaded && lib[i].id == book.id) ? C_ACC : C_FG, C_DIM, lib[i].author);
       break;
     case L_CHAPTERS:
       listTitle = "Chapters";
-      if (book.chapters.empty()) addRow("This book has no chapter list", "", 0, C_DIM);
+      if (book.chapters.empty()) addRow("No chapter list in this book", "", 0, C_DIM);
       for (size_t i = 0; i < book.chapters.size(); i++) {
         String t = book.chapters[i].title.length() ? book.chapters[i].title : "Chapter " + String(i + 1);
         addRow(t, String(pctOf(book.chapters[i].word, book.wordCount)) + "%", (int)i + 1, (int)i == chapterAt(book.pos) ? C_ACC : C_FG);
@@ -528,22 +610,39 @@ static void buildList() {
       break;
     case L_BOOKMARKS:
       listTitle = "Bookmarks";
-      if (book.bookmarks.empty()) addRow("None yet: hold top button to add", "", 0, C_DIM);
+      if (book.bookmarks.empty()) addRow("No bookmarks yet", "", 0, C_DIM, C_DIM, "Hold the top button while reading");
       for (size_t i = 0; i < book.bookmarks.size(); i++)
-        addRow(bookmarkLabel(book.bookmarks[i]), (int)i + 1 == pendingConfirm ? "Delete?" : "X", (int)i + 1, C_FG, C_RED);
+        addRow(bookmarkSnippet(book.bookmarks[i]), (int)i + 1 == pendingConfirm ? "Delete?" : "X", (int)i + 1, C_FG, C_RED, bookmarkWhere(book.bookmarks[i]));
       break;
     case L_SETTINGS:
-      listTitle = "Settings";
-      addRow("Speed  (- left / right +)", String(settings.wpm) + " wpm", S_WPM);
+      listTitle = "Reader settings";
+      addRow("Speed", String(settings.wpm) + " wpm", S_WPM, C_FG, C_DIM, "", ROW_STEPPER);
       addRow("Word size", SIZE_NAMES[settings.fontSize], S_SIZE);
-      addRow("Auto-sleep", SLEEP_MIN[settings.sleepIdx] ? String(SLEEP_MIN[settings.sleepIdx]) + " min" : String("Never"), S_SLEEP);
-      addRow("Brightness", String((settings.brightIdx + 1) * 25) + "%", S_BRIGHT);
-      addRow("Flip screen", settings.flip ? "On" : "Off", S_FLIP);
-      addRow("Swap buttons", settings.swapButtons ? "On" : "Off", S_SWAP);
-      addRow("Wi-Fi network", settings.wifiSsid.length() ? settings.wifiSsid : String("hotspot only"), S_WIFI);
-      if (settings.wifiSsid.length()) addRow(pendingConfirm == S_FORGET ? "Tap again to forget Wi-Fi" : "Forget Wi-Fi", "", S_FORGET, pendingConfirm == S_FORGET ? C_RED : C_FG);
-      addRow("Touch test", "", S_TOUCH);
-      addRow("About", "v" FW_VERSION, S_ABOUT);
+      addRow("Device settings", ">", S_DEVICE, C_FG, C_DIM, "Screen, sleep, buttons, Wi-Fi, about");
+      break;
+    case L_DEVICE:
+      listTitle = "Device settings";
+      addRow("Brightness", String((settings.brightIdx + 1) * 25) + "%", D_BRIGHT);
+      addRow("Auto-sleep", SLEEP_MIN[settings.sleepIdx] ? String(SLEEP_MIN[settings.sleepIdx]) + " min" : String("Never"), D_SLEEP);
+      addRow("Flip screen", settings.flip ? "On" : "Off", D_FLIP);
+      addRow("Swap buttons", settings.swapButtons ? "On" : "Off", D_SWAP);
+      addRow("Wi-Fi network", settings.wifiSsid.length() ? settings.wifiSsid : String("hotspot only"), D_WIFI);
+      if (settings.wifiSsid.length()) addRow(pendingConfirm == D_FORGET ? "Choose again to forget" : "Forget Wi-Fi", "", D_FORGET, pendingConfirm == D_FORGET ? C_RED : C_FG);
+      addRow("About", "v" FW_VERSION "  >", D_ABOUT);
+      break;
+    case L_ABOUT:
+      listTitle = "About";
+      addRow("Firmware", FW_VERSION);
+      snprintf(b, sizeof b, "%d  %s%s", FW_BUILD_NUM, FW_GIT_SHA, FW_GIT_DIRTY ? " +" : "");
+      addRow("Build", b, 0, C_FG, C_DIM, FW_GIT_DIRTY ? "+ means built from uncommitted changes" : "");
+      addRow("Commit date", FW_BUILD_DATE);
+      snprintf(b, sizeof b, "%d.%d.%d", ESP_ARDUINO_VERSION_MAJOR, ESP_ARDUINO_VERSION_MINOR, ESP_ARDUINO_VERSION_PATCH);
+      addRow("Arduino core", b);
+      addRow("ESP-IDF", esp_get_idf_version());
+      snprintf(b, sizeof b, "%d.%d.%d", LGFX_VERSION_MAJOR, LGFX_VERSION_MINOR, LGFX_VERSION_PATCH);
+      addRow("LovyanGFX", b);
+      addRow("Touch chip", touchInfo());
+      addRow("Storage", fmtMB(storageUsed()) + " of " + fmtMB(storageTotal()) + " MB");
       break;
     case L_STATS: {
       listTitle = "Stats";
@@ -555,87 +654,141 @@ static void buildList() {
       addRow("Average speed", b, T_AVG);
       addRow("This session", String(sessionWords) + " words", T_SESSION);
       if (book.loaded) addRow("This book", String(pctOf(book.pos, book.wordCount)) + "%, " + fmtDuration(minutesLeft()) + " left", T_BOOK);
-      addRow(pendingConfirm == T_RESET ? "Tap again to reset stats" : "Reset stats", "", T_RESET, pendingConfirm == T_RESET ? C_RED : C_FG);
+      addRow(pendingConfirm == T_RESET ? "Choose again to reset" : "Reset stats", "", T_RESET, pendingConfirm == T_RESET ? C_RED : C_FG);
       break;
     }
   }
   if (sel >= (int)rows.size()) sel = max(0, (int)rows.size() - 1);
+  scrollPx = constrain(scrollPx, 0, maxScroll());
 }
 
 static void ensureSelVisible() {
-  if (sel < topRow) topRow = sel;
-  if (sel >= topRow + VISIBLE_ROWS) topRow = sel - VISIBLE_ROWS + 1;
-  topRow = constrain(topRow, 0, max(0, (int)rows.size() - VISIBLE_ROWS));
+  if (sel * ROW_H < scrollPx) scrollPx = sel * ROW_H;
+  if ((sel + 1) * ROW_H > scrollPx + LIST_AREA_H) scrollPx = (sel + 1) * ROW_H - LIST_AREA_H;
+  scrollPx = constrain(scrollPx, 0, maxScroll());
 }
 
-static void openList(ListKind k) {
+// selId: the row to highlight (0 = first). Going back passes the row that led
+// into the list being left, so the highlight returns to where it was.
+static void openList(ListKind k, int selId = 0) {
   listKind = k;
-  sel = 0; topRow = 0; pendingConfirm = -1;
-  if (k == L_LIBRARY || k == L_MAIN) lib = listBooks();
+  sel = 0; scrollPx = 0; pendingConfirm = -1;
+  if (!libValid) { lib = listBooks(); libValid = true; }
   buildList();
+  for (size_t i = 0; selId && i < rows.size(); i++) if (rows[i].id == selId) sel = i;
   if (k == L_CHAPTERS && book.loaded) sel = max(0, chapterAt(book.pos));
   if (k == L_LIBRARY && book.loaded)
     for (size_t i = 0; i < lib.size(); i++) if (lib[i].id == book.id) sel = i;
+  scrollPx = (sel - 1) * ROW_H;  // highlighted row in the middle when there is room
   ensureSelVisible();
   screen = SCR_LIST;
+  touchLock();
   dirty = true;
 }
 
-static void goReader() { screen = SCR_READER; dirty = true; }
+static void goReader() { screen = SCR_READER; touchLock(); dirty = true; }
+
+static void drawRow(const Row& r, int y, bool selected, bool pressed) {
+  if (pressed) canvas.fillRect(0, y, SCREEN_W, ROW_H - 1, C_PRESS);
+  else if (selected) canvas.fillRect(0, y, SCREEN_W, ROW_H - 1, C_SEL);
+  canvas.drawFastHLine(8, y + ROW_H - 1, SCREEN_W - 16, C_DARK);
+  int cy = y + ROW_H / 2;
+  if (r.style == ROW_STEPPER) {  // [ - ]  label / value  [ + ]
+    uint16_t box = (selected || pressed) ? C_BG : C_BTN;
+    canvas.fillRoundRect(8, y + 6, 64, ROW_H - 13, 6, box);
+    canvas.fillRoundRect(SCREEN_W - 72, y + 6, 64, ROW_H - 13, 6, box);
+    canvas.setFont(F_BIG);
+    canvas.setTextDatum(textdatum_t::middle_center);
+    canvas.setTextColor(C_FG);
+    canvas.drawString("-", 40, cy - 1);
+    canvas.drawString("+", SCREEN_W - 40, cy - 1);
+    canvas.setFont(F_SMALL);
+    canvas.setTextColor(C_DIM);
+    canvas.drawString(r.l.c_str(), SCREEN_W / 2, y + 13);
+    canvas.setFont(F_TEXT);
+    canvas.setTextColor(C_FG);
+    canvas.drawString(r.r.c_str(), SCREEN_W / 2, y + 31);
+    return;
+  }
+  canvas.setFont(F_TEXT);
+  int rw = r.r.length() ? canvas.textWidth(r.r.c_str()) + 14 : 0;
+  if (rw) {
+    canvas.setTextDatum(textdatum_t::middle_right);
+    canvas.setTextColor(r.rc == C_DIM && (selected || pressed) ? C_LIGHT : r.rc);  // grey on blue is hard to read
+    canvas.drawString(r.r.c_str(), SCREEN_W - 12, cy);
+  }
+  int lw = SCREEN_W - 22 - rw;
+  canvas.setTextDatum(textdatum_t::middle_left);
+  canvas.setTextColor(r.lc);
+  canvas.drawString(fitText(r.l, lw).c_str(), 10, r.sub.length() ? y + 16 : cy);
+  if (r.sub.length()) {
+    canvas.setFont(F_SMALL);
+    canvas.setTextColor((selected || pressed) ? C_LIGHT : C_DIM);
+    canvas.drawString(fitText(r.sub, lw).c_str(), 10, y + 36);
+  }
+}
 
 static void renderList() {
   canvas.fillScreen(C_BG);
-  if (listKind != L_MAIN) drawButton(2, 2, 52, 22, "< Back", C_BTN);
+  canvas.setClipRect(0, HEADER_H, SCREEN_W, LIST_AREA_H);
+  int n = rows.size();
+  for (int i = scrollPx / ROW_H; i < n; i++) {
+    int y = HEADER_H + i * ROW_H - scrollPx;
+    if (y >= SCREEN_H) break;
+    drawRow(rows[i], y, i == sel, i == pressRow);
+  }
+  if (n * ROW_H > LIST_AREA_H) {  // scroll bar
+    int th = max(12, LIST_AREA_H * LIST_AREA_H / (n * ROW_H));
+    int ty = HEADER_H + (LIST_AREA_H - th) * scrollPx / maxScroll();
+    canvas.fillRect(SCREEN_W - 3, ty, 3, th, C_DIM);
+  }
+  canvas.clearClipRect();
+  if (listKind != L_MAIN) drawButton(2, 2, 62, 22, "< Back", pressBack ? C_PRESS : C_BTN);
   canvas.setFont(F_TEXT);
   canvas.setTextColor(C_ACC);
   canvas.setTextDatum(textdatum_t::middle_center);
-  canvas.drawString(listTitle, SCREEN_W / 2, 13);
+  canvas.drawString(listTitle.c_str(), SCREEN_W / 2, 13);
   drawBattery(SCREEN_W - 4, 7);
-  for (int v = 0; v < VISIBLE_ROWS; v++) {
-    int i = topRow + v;
-    if (i >= (int)rows.size()) break;
-    int y = HEADER_H + 2 + v * ROW_H;
-    if (i == sel) canvas.fillRect(0, y, SCREEN_W, ROW_H - 2, C_SEL);
-    else canvas.drawFastHLine(8, y + ROW_H - 2, SCREEN_W - 16, C_DARK);
-    canvas.setFont(F_SMALL);
-    int rw = rows[i].r.length() ? canvas.textWidth(rows[i].r) + 14 : 0;
-    canvas.setTextDatum(textdatum_t::middle_right);
-    canvas.setTextColor(rows[i].rc);
-    if (rw) canvas.drawString(rows[i].r, SCREEN_W - 10, y + ROW_H / 2 - 1);
-    canvas.setFont(F_TEXT);
-    canvas.setTextDatum(textdatum_t::middle_left);
-    canvas.setTextColor(rows[i].lc);
-    canvas.drawString(fitText(rows[i].l, SCREEN_W - 20 - rw), 8, y + ROW_H / 2 - 1);
-  }
-  if ((int)rows.size() > VISIBLE_ROWS) {  // scroll bar
-    int h = SCREEN_H - HEADER_H - 4;
-    int th = max(10, h * VISIBLE_ROWS / (int)rows.size());
-    int ty = HEADER_H + 2 + (h - th) * topRow / max(1, (int)rows.size() - VISIBLE_ROWS);
-    canvas.fillRect(SCREEN_W - 3, ty, 3, th, C_DIM);
-  }
   drawToast();
 }
 
 static void enterWifi();
-static void enterSleep();
-static void enterTouchTest() { screen = SCR_TOUCHTEST; lastTX = lastTY = -1; dirty = true; }
+static void enterSleep(const char* why = nullptr);
 
 static void listBack() {
-  if (listKind == L_MAIN) return;  // the menu is home; don't drop back into the book
-  openList(L_MAIN);
+  switch (listKind) {
+    case L_MAIN: return;  // the menu is home; don't drop back into the book
+    case L_ABOUT: openList(L_DEVICE, D_ABOUT); return;
+    case L_DEVICE: openList(L_SETTINGS, S_DEVICE); return;
+    case L_LIBRARY: openList(L_MAIN, M_LIB); return;
+    case L_CHAPTERS: openList(L_MAIN, M_CHAP); return;
+    case L_BOOKMARKS: openList(L_MAIN, M_BM); return;
+    case L_SETTINGS: openList(L_MAIN, M_SET); return;
+    case L_STATS: openList(L_MAIN, M_STATS); return;
+  }
 }
 
 // x = touch x, or -1 for a button press
 static void listActivate(int idx, int x) {
   if (idx < 0 || idx >= (int)rows.size()) return;
   int id = rows[idx].id;
+  if (idx != sel && pendingConfirm >= 0) { pendingConfirm = -1; sel = idx; buildList(); }
   sel = idx;
-  if (id == 0) { dirty = true; return; }
+  dirty = true;
+  if (id == 0) return;
   switch (listKind) {
     case L_MAIN:
       if (id != M_SLEEP) pendingConfirm = -1;
       switch (id) {
         case M_CONT: goReader(); break;
+        case M_PREV: {
+          uint32_t back = book.prev;
+          book.prev = book.pos;  // choosing it again returns here
+          jumpTo(back);
+          saveBookState();
+          goReader();
+          break;
+        }
         case M_LIB: openList(L_LIBRARY); break;
         case M_CHAP: openList(L_CHAPTERS); break;
         case M_BM: openList(L_BOOKMARKS); break;
@@ -644,14 +797,14 @@ static void listActivate(int idx, int x) {
         case M_STATS: openList(L_STATS); break;
         case M_SLEEP:
           if (pendingConfirm == M_SLEEP) { pendingConfirm = -1; enterSleep(); }
-          else { pendingConfirm = M_SLEEP; toast("Tap Sleep now again to sleep", 2500); }
+          else { pendingConfirm = M_SLEEP; buildList(); }
           break;
       }
       return;
     case L_LIBRARY: {
-      const BookInfo& bi = lib[id - 1];
+      const BookInfo bi = lib[id - 1];
       if (book.loaded && bi.id == book.id) { goReader(); return; }
-      if (book.loaded) saveBookState();
+      if (book.loaded) { saveBookState(); syncLibPos(); }
       canvas.fillScreen(C_BG);
       canvas.setFont(F_TEXT);
       canvas.setTextColor(C_FG);
@@ -659,16 +812,15 @@ static void listActivate(int idx, int x) {
       canvas.drawString("Opening...", SCREEN_W / 2, SCREEN_H / 2);
       canvas.pushSprite(0, 0);
       if (openBook(bi.id)) goReader();
-      else { toast("Could not open book"); lib = listBooks(); buildList(); }
+      else { toast("Could not open book"); libValid = false; openList(L_LIBRARY); }
       return;
     }
     case L_CHAPTERS:
-      jumpTo(book.chapters[id - 1].word);
-      saveBookState();
+      jumpFromMenu(book.chapters[id - 1].word);
       goReader();
       return;
     case L_BOOKMARKS: {
-      bool del = (x >= SCREEN_W - 60);
+      bool del = (x >= SCREEN_W - 64);
       if (del) {
         if (pendingConfirm == id) {
           book.bookmarks.erase(book.bookmarks.begin() + (id - 1));
@@ -678,40 +830,42 @@ static void listActivate(int idx, int x) {
         } else pendingConfirm = id;
         buildList();
         ensureSelVisible();
-        dirty = true;
         return;
       }
-      jumpTo(book.bookmarks[id - 1]);
-      saveBookState();
+      jumpFromMenu(book.bookmarks[id - 1]);
       goReader();
       return;
     }
-    case L_SETTINGS: {
-      int prevConfirm = pendingConfirm;
-      pendingConfirm = -1;
+    case L_SETTINGS:
       switch (id) {
-        case S_WPM:
-          if (x >= 0 && x < SCREEN_W / 2) changeWpm(-WPM_STEP);
-          else if (x >= 0) changeWpm(WPM_STEP);
-          else settings.wpm = settings.wpm + WPM_STEP > WPM_MAX ? WPM_MIN : settings.wpm + WPM_STEP;
-          wpmUntil = 0;
+        case S_WPM:  // touch: left third slower, right third faster; button: step up and wrap
+          if (x < 0) settings.wpm = settings.wpm + WPM_STEP > WPM_MAX ? WPM_MIN : settings.wpm + WPM_STEP;
+          else if (x < SCREEN_W / 3) settings.wpm = max(WPM_MIN, (int)settings.wpm - WPM_STEP);
+          else if (x >= SCREEN_W * 2 / 3) settings.wpm = min(WPM_MAX, (int)settings.wpm + WPM_STEP);
           break;
         case S_SIZE: settings.fontSize = (settings.fontSize + 1) % 3; break;
-        case S_SLEEP: settings.sleepIdx = (settings.sleepIdx + 1) % 6; break;
-        case S_BRIGHT: settings.brightIdx = (settings.brightIdx + 1) % 4; applyDisplaySettings(); break;
-        case S_FLIP: settings.flip = !settings.flip; applyDisplaySettings(); break;
-        case S_SWAP: settings.swapButtons = !settings.swapButtons; break;
-        case S_WIFI: toast("Set Wi-Fi on the upload page", 2000); break;
-        case S_FORGET:
-          if (prevConfirm == S_FORGET) { settings.wifiSsid = ""; settings.wifiPass = ""; toast("Wi-Fi forgotten"); }
-          else pendingConfirm = S_FORGET;
-          break;
-        case S_TOUCH: enterTouchTest(); return;
-        case S_ABOUT: toast("RSVP Reader v" FW_VERSION, 2000); break;
+        case S_DEVICE: openList(L_DEVICE); return;
       }
       saveSettings();
       buildList();
-      dirty = true;
+      return;
+    case L_DEVICE: {
+      int prevConfirm = pendingConfirm;
+      pendingConfirm = -1;
+      switch (id) {
+        case D_BRIGHT: settings.brightIdx = (settings.brightIdx + 1) % 4; applyDisplaySettings(); break;
+        case D_SLEEP: settings.sleepIdx = (settings.sleepIdx + 1) % 6; break;
+        case D_FLIP: settings.flip = !settings.flip; applyDisplaySettings(); touchLock(); break;
+        case D_SWAP: settings.swapButtons = !settings.swapButtons; break;
+        case D_WIFI: toast("Set Wi-Fi on the upload page", 2000); break;
+        case D_FORGET:
+          if (prevConfirm == D_FORGET) { settings.wifiSsid = ""; settings.wifiPass = ""; toast("Wi-Fi forgotten"); }
+          else pendingConfirm = D_FORGET;
+          break;
+        case D_ABOUT: openList(L_ABOUT); return;
+      }
+      saveSettings();
+      buildList();
       return;
     }
     case L_STATS:
@@ -723,42 +877,61 @@ static void listActivate(int idx, int x) {
           toast("Stats reset");
         } else pendingConfirm = T_RESET;
         buildList();
-        dirty = true;
       }
       return;
+    default:
+      return;
   }
+}
+
+static int rowAt(int y) {
+  if (y < HEADER_H) return -1;
+  int i = (y - HEADER_H + scrollPx) / ROW_H;
+  return i < (int)rows.size() ? i : -1;
 }
 
 static void listEvent(const Event& e) {
   int n = rows.size();
   switch (e.t) {
     case EV_B_SHORT:
-      if (n) { sel = (sel + 1) % n; ensureSelVisible(); dirty = true; }
+      if (!n) break;
+      sel = (sel + 1) % n;
+      if (pendingConfirm >= 0) { pendingConfirm = -1; buildList(); }  // moving off a row withdraws its "again to confirm"
+      ensureSelVisible();
+      dirty = true;
       break;
     case EV_A_SHORT: listActivate(sel, -1); break;
     case EV_A_LONG: listBack(); break;
     case EV_B_LONG:  // context action: delete selected bookmark (press twice)
       if (listKind == L_BOOKMARKS) listActivate(sel, SCREEN_W - 1);
       break;
-    case EV_TAP:
-    case EV_HOLD:
-      // Any touch on the top bar goes back. The drawn "< Back" button is small
-      // and sits at the left edge, and a mirrored touch X would otherwise miss it.
-      if (e.y < HEADER_H) { listBack(); break; }
-      if (e.t == EV_HOLD) break;
-      listActivate(topRow + (e.y - HEADER_H - 2) / ROW_H, e.x);
+    case EV_HOME: listBack(); break;
+    case EV_T_DOWN:  // show what the finger is on; it only fires if lifted without moving
+      pressBack = listKind != L_MAIN && e.y < HEADER_H && e.x < BACK_W;
+      pressRow = pressBack ? -1 : rowAt(e.y);
+      dirty = true;
       break;
-    case EV_SW_UP:
-    case EV_SW_DOWN: {
-      int step = max(1, e.d / ROW_H);
-      topRow += (e.t == EV_SW_UP) ? step : -step;
-      topRow = constrain(topRow, 0, max(0, n - VISIBLE_ROWS));
-      sel = constrain(sel, topRow, min(n - 1, topRow + VISIBLE_ROWS - 1));
+    case EV_TAP: {
+      bool back = pressBack;
+      int row = pressRow;
+      clearPress();
+      if (back) listBack();
+      else if (row >= 0) listActivate(row, e.x);
+      break;
+    }
+    case EV_T_DRAG: {  // the list follows the finger
+      clearPress();
+      int was = scrollPx;
+      scrollPx = constrain(scrollPx - e.dy, 0, maxScroll());
+      if (scrollPx == was) break;
+      // keep the highlight on a row that is fully in view, for the buttons
+      int first = (scrollPx + ROW_H - 1) / ROW_H, last = (scrollPx + LIST_AREA_H) / ROW_H - 1;
+      sel = constrain(sel, first, max(first, min(n - 1, last)));
       dirty = true;
       break;
     }
-    case EV_SW_RIGHT: listBack(); break;
-    default: break;
+    case EV_SW_RIGHT: clearPress(); listBack(); break;
+    default: clearPress(); break;  // hold, cancel, and swipes the drag already handled
   }
 }
 
@@ -766,29 +939,52 @@ static void listEvent(const Event& e) {
 // Reader events
 // ---------------------------------------------------------------------------
 static void readerEvent(const Event& e) {
-  if (!book.loaded) { openList(L_MAIN); return; }
+  if (!book.loaded) {
+    if (e.t == EV_A_SHORT || e.t == EV_A_LONG || e.t == EV_B_SHORT || e.t == EV_B_LONG || e.t == EV_TAP || e.t == EV_HOME) openList(L_MAIN);
+    return;
+  }
+  if (playing) {
+    // Touch is deliberately inert while the words are running. Only a full
+    // swipe up or down (speed) gets through; pausing is the KEY button.
+    switch (e.t) {
+      case EV_A_SHORT: stopPlay(); break;
+      case EV_A_LONG: addBookmark(); break;
+      case EV_B_SHORT: rewindSentence(); break;
+      case EV_B_LONG: stopPlay(); openList(L_MAIN, M_CONT); break;
+#if TOUCH_SPEED_WHILE_PLAYING
+      case EV_SW_UP: changeWpm(WPM_STEP); break;
+      case EV_SW_DOWN: changeWpm(-WPM_STEP); break;
+#endif
+      default: break;
+    }
+    return;
+  }
   switch (e.t) {
-    case EV_A_SHORT: if (playing) stopPlay(); else startPlay(); break;
+    case EV_A_SHORT: startPlay(); break;
     case EV_A_LONG: addBookmark(); break;
     case EV_B_SHORT: rewindSentence(); break;
-    case EV_B_LONG: stopPlay(); openList(L_MAIN); break;
-    case EV_TAP:
-      // A tap must not pause reading. Stray touch reports were stopping playback,
-      // and a tap while paused no longer resumes it. Use the KEY button to pause.
-      if (playing) break;
-      // While paused, a tap stays paused. Tapping the top bar opens the menu,
-      // except the + Bookmark button on the right.
-      if (e.y < 30) {
-        if (e.x >= SCREEN_W - 120 && e.x < SCREEN_W - 36) addBookmark();
-        else openList(L_MAIN);
-      }
+    case EV_B_LONG:
+    case EV_HOME: openList(L_MAIN, M_CONT); break;
+    case EV_T_DOWN: pressBtn = pausedBtnAt(e.x, e.y); if (pressBtn) dirty = true; break;
+    case EV_TAP: {
+      // A tap on the text does nothing: pausing and resuming are on the KEY button.
+      int b = pressBtn;
+      clearPress();
+      if (b == 1) openList(L_MAIN, M_CONT);
+      else if (b == 2) addBookmark();
       break;
-    case EV_HOLD: addBookmark(); break;
-    case EV_SW_UP: changeWpm(WPM_STEP); break;
-    case EV_SW_DOWN: changeWpm(-WPM_STEP); break;
-    case EV_SW_LEFT: rewindSentence(); break;
-    case EV_SW_RIGHT: forwardSentence(); break;
-    default: break;
+    }
+    case EV_HOLD: {
+      bool onButton = pressBtn != 0;
+      clearPress();
+      if (!onButton) addBookmark();
+      break;
+    }
+    case EV_SW_UP: clearPress(); changeWpm(WPM_STEP); break;
+    case EV_SW_DOWN: clearPress(); changeWpm(-WPM_STEP); break;
+    case EV_SW_LEFT: clearPress(); rewindSentence(); break;
+    case EV_SW_RIGHT: clearPress(); forwardSentence(); break;
+    default: clearPress(); break;
   }
 }
 
@@ -800,37 +996,50 @@ static void renderWifiStatus(const char* status) {
   canvas.setTextDatum(textdatum_t::top_center);
   canvas.setFont(F_TEXT);
   canvas.setTextColor(C_ACC);
-  canvas.drawString("Wi-Fi upload", SCREEN_W / 2, 6);
+  canvas.drawString("Wi-Fi upload", SCREEN_W / 2, 4);
   if (status) {
     canvas.setTextColor(C_FG);
     canvas.drawString(status, SCREEN_W / 2, 70);
-  } else {
-    canvas.setFont(F_SMALL);
-    canvas.setTextColor(C_FG);
-    if (webIsAP()) canvas.drawString("1. On your phone, join Wi-Fi \"" AP_SSID "\"", SCREEN_W / 2, 34);
-    else canvas.drawString("Connected to " + settings.wifiSsid + ". On the same network:", SCREEN_W / 2, 34);
-    canvas.drawString(webIsAP() ? "2. Open this address in the browser:" : "open this address in the browser:", SCREEN_W / 2, 52);
-    canvas.setFont(F_BIG);
-    canvas.setTextColor(C_ACC);
-    canvas.drawString("http://" + webIP(), SCREEN_W / 2, 72);
-    canvas.setFont(F_SMALL);
-    canvas.setTextColor(C_DIM);
-    canvas.drawString("(or http://" MDNS_NAME ".local)", SCREEN_W / 2, 102);
-    if (webLastEvent().length()) {
-      canvas.setTextColor(C_GREEN);
-      canvas.drawString(fitText(webLastEvent(), SCREEN_W - 10), SCREEN_W / 2, 122);
-    }
-    canvas.setTextColor(C_DIM);
-    canvas.drawString("Hold a button when done", SCREEN_W / 2, 150);
-    if (webIsAP()) {
-      char d[96];
-      snprintf(d, sizeof d, "on %lus  phones %d  joined %lu  left %lu  reason %d",
-               (unsigned long)webApAgeSec(), webStaCount(),
-               (unsigned long)webStaJoins(), (unsigned long)webStaLeaves(),
-               webLastLeaveReason());
-      canvas.drawString(d, SCREEN_W / 2, 132);
-    }
+    canvas.pushSprite(0, 0);
+    return;
   }
+  // Left: a QR code. In hotspot mode it joins the phone to the hotspot; on a
+  // home network it opens the page. Right: the same details to type by hand.
+  const int QR = 116, QM = 8, QX = 2 + QM, QY = 28 + QM, TX = QX + QR + QM + 8, TW = SCREEN_W - TX - 2;
+  String qr = webIsAP() ? "WIFI:T:WPA;S:" AP_SSID ";P:" + settings.apPass + ";;" : "http://" + webIP();
+  canvas.fillRect(QX - QM, QY - QM, QR + 2 * QM, QR + 2 * QM, C_FG);  // quiet zone
+  canvas.qrcode(qr.c_str(), QX, QY, QR);
+  canvas.setTextDatum(textdatum_t::top_left);
+  auto label = [&](const char* s, int y) { canvas.setFont(F_SMALL); canvas.setTextColor(C_DIM); canvas.drawString(s, TX, y); };
+  auto value = [&](const String& s, int y, uint16_t c) { canvas.setFont(F_TEXT); canvas.setTextColor(c); canvas.drawString(fitText(s, TW).c_str(), TX, y); };
+  if (webIsAP()) {
+    label("1. Scan or join Wi-Fi", 28);
+    value(AP_SSID, 42, C_FG);
+    label("Password", 64);
+    value(settings.apPass, 78, C_ACC);
+    label("2. Then browse to", 100);
+    value(webIP(), 114, C_ACC);
+  } else {
+    label("Connected to", 28);
+    value(settings.wifiSsid, 42, C_FG);
+    label("Scan or browse to", 64);
+    value(webIP(), 78, C_ACC);
+    label("or", 100);
+    value(MDNS_NAME ".local", 114, C_FG);
+  }
+  canvas.setFont(F_SMALL);
+  if (webLastEvent().length()) {
+    canvas.setTextColor(C_GREEN);
+    canvas.drawString(fitText(webLastEvent(), TW).c_str(), TX, 138);
+  } else if (webIsAP() && webStaCount() > 0) {
+    canvas.setTextColor(C_GREEN);
+    canvas.drawString("Phone connected", TX, 138);
+  } else if (webIsAP() && webJoinFailed()) {
+    canvas.setTextColor(C_RED);
+    canvas.drawString(fitText("Could not join " + settings.wifiSsid, TW).c_str(), TX, 138);
+  }
+  canvas.setTextColor(C_DIM);
+  canvas.drawString("Hold a button to finish", TX, 154);
   canvas.pushSprite(0, 0);
 }
 
@@ -840,6 +1049,7 @@ static void enterWifi() {
   if (book.loaded) saveBookState();
   closeBook();  // frees PSRAM; reopened afterwards so a re-uploaded book is picked up
   screen = SCR_WIFI;
+  touchLock();
   String s = settings.wifiSsid.length() ? "Joining " + settings.wifiSsid + "..." : String("Starting hotspot...");
   renderWifiStatus(s.c_str());
   webStart();
@@ -850,51 +1060,33 @@ static void enterWifi() {
 static void exitWifi() {
   renderWifiStatus("Stopping Wi-Fi...");
   webStop();
+  libValid = false;  // books may have been added or deleted
   if (wifiReopen.length() && bookExists(wifiReopen)) openBook(wifiReopen);
   else if (settings.lastBook.length() && bookExists(settings.lastBook)) openBook(settings.lastBook);
   openList(L_LIBRARY);
 }
 
 // ---------------------------------------------------------------------------
-// Touch test (helps check the touch mapping on real hardware)
-// ---------------------------------------------------------------------------
-static void renderTouchTest() {
-  canvas.fillScreen(C_BG);
-  canvas.setFont(F_SMALL);
-  canvas.setTextDatum(textdatum_t::top_left);
-  canvas.setTextColor(C_ACC);
-  canvas.drawString("Touch test - press a button to exit", 6, 4);
-  canvas.setTextColor(C_FG);
-  char b[64];
-  snprintf(b, sizeof b, "chip 0x%02X  raw %d,%d  screen %d,%d", touchAddr(), lastRawX, lastRawY, lastTX, lastTY);
-  canvas.drawString(touchOK ? b : "No touch controller found", 6, 22);
-  canvas.drawRect(0, 0, SCREEN_W, SCREEN_H, C_DARK);
-  if (lastTX >= 0) {
-    canvas.drawFastHLine(lastTX - 12, lastTY, 25, C_RED);
-    canvas.drawFastVLine(lastTX, lastTY - 12, 25, C_RED);
-    canvas.drawCircle(lastTX, lastTY, 8, C_RED);
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Sleep
 // ---------------------------------------------------------------------------
-static void enterSleep() {
+static void enterSleep(const char* why) {
   stopPlay();
+  if (screen == SCR_WIFI) webStop();
   saveBookState();
   saveSettings();
   saveStats();
   canvas.fillScreen(C_BG);
   canvas.setTextDatum(textdatum_t::middle_center);
   canvas.setFont(F_TEXT);
-  canvas.setTextColor(C_FG);
-  canvas.drawString("Sleeping", SCREEN_W / 2, 70);
+  canvas.setTextColor(why ? C_RED : C_FG);
+  canvas.drawString(why ? why : "Sleeping", SCREEN_W / 2, 70);
   canvas.setFont(F_SMALL);
   canvas.setTextColor(C_DIM);
   canvas.drawString("Press the KEY button (IO14) to wake", SCREEN_W / 2, 100);
   canvas.pushSprite(0, 0);
-  delay(1200);
+  delay(why ? 2500 : 1200);
   while (digitalRead(PIN_BUTTON_2) == LOW) delay(10);  // don't wake straight away
+  delay(50);                                           // let the release stop bouncing
   touchSleep();
   tft.setBrightness(0);
   tft.sleep();
@@ -966,7 +1158,7 @@ void setup() {
   canvas.drawString("RSVP Reader", SCREEN_W / 2, SCREEN_H / 2 - 10);
   canvas.setFont(F_SMALL);
   canvas.setTextColor(C_DIM);
-  canvas.drawString("v" FW_VERSION, SCREEN_W / 2, SCREEN_H / 2 + 20);
+  canvas.drawString(("v" + fwVersionFull()).c_str(), SCREEN_W / 2, SCREEN_H / 2 + 20);
   canvas.pushSprite(0, 0);
 
   touchOK = touchBegin();
@@ -994,28 +1186,25 @@ void loop() {
         // network stays up while a phone is trying to join. Hold a button to leave.
         if (e.t == EV_A_LONG || e.t == EV_B_LONG) exitWifi();
         break;
-      case SCR_TOUCHTEST:
-        if (e.t == EV_A_SHORT || e.t == EV_B_SHORT || e.t == EV_A_LONG || e.t == EV_B_LONG) openList(L_SETTINGS);
-        else dirty = true;
-        break;
     }
   }
-  if (screen == SCR_TOUCHTEST && tDown) dirty = true;
 
   if (screen == SCR_WIFI) {
     webLoop();
     if (webEventCount() != lastWebEv) { lastWebEv = webEventCount(); dirty = true; }
     static uint32_t wifiUi = 0;
     static int wifiSta = -1;
-    static uint32_t wifiJoins = 0, wifiLeaves = 0;
-    if (millis() - wifiUi > 1000 || webStaCount() != wifiSta || webStaJoins() != wifiJoins || webStaLeaves() != wifiLeaves) {
+    if (millis() - wifiUi > 1000 || webStaCount() != wifiSta) {
       wifiUi = millis();
       wifiSta = webStaCount();
-      wifiJoins = webStaJoins();
-      wifiLeaves = webStaLeaves();
       dirty = true;
     }
     lastInput = millis();  // never auto-sleep during uploads
+    // ...but don't leave the radio and the upload page up for ever either.
+    if (webIdleMs() > WIFI_IDLE_MS) {
+      exitWifi();
+      toast("Wi-Fi closed after 10 min idle", 4000);
+    }
   }
 
   // Advance words
@@ -1033,10 +1222,10 @@ void loop() {
       if (now - lastSave > SAVE_EVERY_MS) { saveBookState(); lastSave = now; }
     }
   }
-  if (playing) lastInput = now;
+  if (playing) lastInput = millis();
 
-  if (toastUntil && now > toastUntil) { toastUntil = 0; dirty = true; }
-  if (wpmUntil && now > wpmUntil) { wpmUntil = 0; dirty = true; }
+  if (toastUntil && (int32_t)(millis() - toastUntil) > 0) { toastUntil = 0; dirty = true; }
+  if (wpmUntil && (int32_t)(millis() - wpmUntil) > 0) { wpmUntil = 0; dirty = true; }
   uint32_t prevMv = batMv;
   readBattery();
   if (batMv != prevMv && !playing) dirty = true;
@@ -1047,13 +1236,21 @@ void loop() {
       case SCR_READER: renderReader(); break;
       case SCR_LIST: renderList(); break;
       case SCR_WIFI: renderWifiStatus(nullptr); break;
-      case SCR_TOUCHTEST: renderTouchTest(); break;
     }
     if (screen != SCR_WIFI) canvas.pushSprite(0, 0);
   }
 
+  // lastInput is stamped with millis() while handling events, which can be a
+  // millisecond or more later than `now` from the top of this pass. Measuring
+  // idle time against `now` wrapped below zero and put the reader to sleep on
+  // input, so read the clock again here.
   uint16_t sm = SLEEP_MIN[settings.sleepIdx];
-  if (sm && !playing && screen != SCR_WIFI && now - lastInput > (uint32_t)sm * 60000UL) enterSleep();
+  uint32_t idle = millis() - lastInput;
+  if (sm && !playing && screen != SCR_WIFI && idle > (uint32_t)sm * 60000UL) enterSleep();
+
+  // A cell this low is nearly empty; stop before it is run flat. This applies
+  // in Wi-Fi mode too: an interrupted upload leaves the old copy intact.
+  if (batLowReads >= BAT_CUTOFF_READS) enterSleep("Battery low - please charge");
 
   delay(playing ? 1 : 5);
 }

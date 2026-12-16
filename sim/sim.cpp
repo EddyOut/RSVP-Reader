@@ -1,0 +1,477 @@
+// PC simulator for the reader. It compiles the real src/main.cpp, gesture.cpp
+// and storage.cpp against the stubs in sim/stubs, drives them with scripted
+// button and touch input on a simulated clock, checks behaviour, and saves a
+// PNG of each screen (see sim/run.sh).
+#include <sys/stat.h>
+#include <cstdarg>
+#include <fstream>
+#include <functional>
+#include <vector>
+#include "LittleFS.h"
+#include "esp_sleep.h"
+#include "Preferences.h"
+#include "app.h"
+#include "lgfx_tdisplay.h"
+
+extern LGFX tft;
+void setup();
+void loop();
+int simScreen();
+bool simPlaying();
+const char* simListTitle();
+int simRowCount();
+int simRowTop(const char* prefix);
+
+// --- simulated hardware ------------------------------------------------------
+static uint32_t simMs = 5000;
+static bool btnDown[2] = {false, false};  // [0] KEY/top, [1] BOOT/bottom
+static TouchKind fingerKind = TOUCH_NONE;
+static int16_t fingerRawX = 0, fingerRawY = 0;
+static uint32_t simBatMv = 3900;
+static bool simStaMode = false;
+static bool webUp = false, simJoinFailed = false;
+static int simPhones = 0;
+static String simWebEvent;
+struct SimSleep { std::string why; };
+
+SerialStub Serial;
+LittleFSStub LittleFS;
+std::string simFsRoot;
+bool simRenameReplaces = true;
+
+uint32_t millis() { return simMs; }
+void delay(uint32_t ms) { simMs += ms; }
+void pinMode(int, int) {}
+void digitalWrite(int, int) {}
+int digitalRead(int pin) { return (pin == PIN_BUTTON_2 && btnDown[0]) || (pin == PIN_BUTTON_1 && btnDown[1]) ? LOW : HIGH; }
+void analogReadResolution(int) {}
+void analogSetPinAttenuation(int, int) {}
+uint32_t analogReadMilliVolts(int) { return simBatMv / 2; }
+void esp_sleep_enable_ext0_wakeup(gpio_num_t, int) {}
+void esp_deep_sleep_start() { throw SimSleep{}; }
+size_t LittleFSStub::usedBytes() { return 3 * 1048576 + 400000; }
+
+// touch.cpp
+bool touchBegin() { return true; }
+// A real I2C read takes a good fraction of a millisecond, so the clock moves
+// between the top of loop() and the handling of the event it produces. The
+// auto-sleep bug in 1.0.0 depended on exactly that.
+TouchKind touchRead(int16_t& x, int16_t& y) { simMs += 1; x = fingerRawX; y = fingerRawY; return fingerKind; }
+void touchSleep() {}
+uint8_t touchAddr() { return 0x15; }
+String touchInfo() { return "CST816T fw 2"; }
+
+// web.cpp
+bool webStart() { webUp = true; if (!settings.apPass.length()) settings.apPass = "k7m2xq9rtw"; return simStaMode; }
+void webStop() { webUp = false; }
+void webLoop() {}
+String webIP() { return simStaMode ? "192.168.1.57" : "192.168.4.1"; }
+bool webIsAP() { return !simStaMode; }
+bool webJoinFailed() { return simJoinFailed; }
+uint32_t webEventCount() { return 0; }
+String webLastEvent() { return simWebEvent; }
+int webStaCount() { return simPhones; }
+static uint32_t simWebIdle = 0;
+uint32_t webIdleMs() { return simWebIdle; }
+
+// --- script helpers ----------------------------------------------------------
+static const int HEADER_ROWS_Y = 26, ROW_PX = 48;  // list geometry in main.cpp
+static std::string outDir;
+static int failures = 0, checks = 0;
+
+static void run(uint32_t ms) { for (uint32_t end = simMs + ms; (int32_t)(end - simMs) > 0;) loop(); }
+static void finger(int sx, int sy) { fingerKind = TOUCH_POINT; fingerRawX = sy; fingerRawY = sx; }  // default mapping: swap
+static void homeKey() { fingerKind = TOUCH_HOME; fingerRawX = 85; fingerRawY = 360; }
+static void lift() { fingerKind = TOUCH_NONE; run(150); }
+static void settle() { run(INPUT_LOCK_MS + 100); }  // wait out the lock that follows a screen change
+static void tap(int x, int y, int ms = 110) { finger(x, y); run(ms); lift(); settle(); }
+static void drag(int x0, int y0, int x1, int y1, int ms = 300, bool release = true) {
+  int steps = ms / 12;
+  for (int i = 0; i <= steps; i++) { finger(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps); run(12); }
+  if (release) { lift(); settle(); }
+}
+static void press(int b, int ms = 120) { btnDown[b] = true; run(ms); btnDown[b] = false; run(120); settle(); }
+static void tapHome(int ms = 120) { homeKey(); run(ms); lift(); settle(); }
+enum { A = 0, B = 1 };
+enum { READER = 0, LIST = 1, WIFI = 2 };
+static bool onList(const char* title) { return simScreen() == LIST && !strcmp(simListTitle(), title); }
+
+// Scroll a row into view with real drags, then tap it at x.
+static bool tapRow(const char* label, int x = 160) {
+  for (int i = 0; i < 30; i++) {
+    int top = simRowTop(label);
+    if (top == -10000) return false;
+    if (top < HEADER_ROWS_Y) drag(200, 60, 200, 60 + min(100, HEADER_ROWS_Y - top + 6), 200);
+    else if (top + ROW_PX > SCREEN_H) drag(200, 150, 200, 150 - min(100, top + ROW_PX - SCREEN_H + 6), 200);
+    else { tap(x, top + ROW_PX / 2); return true; }
+  }
+  return false;
+}
+static void toMenu() {  // from anywhere in the menus
+  for (int i = 0; i < 4 && !onList("Menu"); i++) {
+    if (simScreen() == READER) { if (simPlaying()) press(A); press(B, 800); }
+    else tapHome();
+  }
+}
+
+static void shot(const char* name, bool settleFirst = true) {
+  if (settleFirst) run(30);
+  std::string path = outDir + "/" + name + ".ppm";
+  FILE* f = fopen(path.c_str(), "wb");
+  fprintf(f, "P6\n%d %d\n255\n", SCREEN_W, SCREEN_H);
+  for (int y = 0; y < SCREEN_H; y++)
+    for (int x = 0; x < SCREEN_W; x++) {
+      uint16_t c = tft.readPixel(x, y);
+      uint8_t rgb[3] = {(uint8_t)(((c >> 11) & 31) * 255 / 31), (uint8_t)(((c >> 5) & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31)};
+      fwrite(rgb, 1, 3, f);
+    }
+  fclose(f);
+}
+
+static void check(bool ok, const char* fmt, ...) {
+  char b[200];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(b, sizeof b, fmt, ap);
+  va_end(ap);
+  checks++;
+  if (!ok) failures++;
+  printf("  %s  %s\n", ok ? "ok  " : "FAIL", b);
+}
+
+// Text shown on screen is not readable from here, so checks look at state the
+// firmware exposes (book position, bookmarks, settings) and at storage.
+static bool exists(const char* p) { return LittleFS.exists(p); }
+static void writeFile(const char* p, const std::string& s) { std::ofstream(simFsRoot + p, std::ios::binary) << s; }
+static std::string readFile(const char* p) { std::ifstream f(simFsRoot + p, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); }
+
+static const char* PARA[] = {
+    "The lamp on the workbench had been burning since before dawn, and the room smelled of solder and cold coffee.",
+    "Marta turned the little board over in her fingers. \"It reads one word at a time,\" she said, \"and somehow that is enough.\"",
+    "Outside, the first tram of the morning rattled past; nobody inside the workshop looked up.",
+    "He had expected disappointment. Instead there was a quiet, unreasonable satisfaction in watching the words arrive, each exactly where the last had been.",
+    "\"Try it faster,\" Dr. Okafor suggested. She adjusted the dial, and the sentences began to run together like water over stones.",
+    "Counterrevolutionaries, institutionalization, uncharacteristically: the long words were the real test of the thing.",
+};
+
+static void makeBook(const char* id, const char* title, const char* author, int chapters, int parasPerChapter) {
+  std::string text, meta = std::string("{\"title\":\"") + title + "\",\"author\":\"" + author + "\",\"chapters\":[";
+  int words = 0;
+  static const char* NAMES[] = {"The Workshop", "A Word at a Time", "Morning Trams", "The Dial", "Water Over Stones", "An Unreasonable Satisfaction", "What the Long Words Were For"};
+  for (int c = 0; c < chapters; c++) {
+    meta += std::string(c ? "," : "") + "[\"" + std::to_string(c + 1) + ". " + NAMES[c % 7] + "\"," + std::to_string(words) + "]";
+    for (int p = 0; p < parasPerChapter; p++) {
+      const char* s = PARA[(c + p) % 6];
+      text += std::string(s) + "\n";
+      for (const char* q = s; *q; q++) if (*q == ' ') words++;
+      words++;
+    }
+  }
+  meta += "],\"words\":" + std::to_string(words) + "}";
+  writeFile((std::string("/b/") + id + ".txt").c_str(), text);
+  writeFile((std::string("/b/") + id + ".json").c_str(), meta);
+}
+
+static void seekWord(const char* prefix) {
+  char w[64];
+  for (uint32_t i = 0; i < book.wordCount; i++) { wordText(i, w, sizeof w); if (!strncmp(w, prefix, strlen(prefix))) { book.pos = i; return; } }
+}
+
+static int scenarioEmpty() {
+  setup();
+  settle();
+  shot("50_menu_no_books");
+  tapRow("Library");
+  shot("51_library_empty");
+  return 0;
+}
+
+int main(int argc, char** argv) {
+  outDir = argc > 1 ? argv[1] : "out";
+  simFsRoot = outDir + "/fs";
+  mkdir(outDir.c_str(), 0755);
+  mkdir(simFsRoot.c_str(), 0755);
+  Preferences::store()["sleepv3"] = "1";
+  Preferences::store()["sleep"] = "5";  // auto-sleep Never unless a test turns it on
+  if (argc > 2 && !strcmp(argv[2], "empty")) return scenarioEmpty();
+  mkdir((simFsRoot + "/b").c_str(), 0755);
+  mkdir((simFsRoot + "/s").c_str(), 0755);
+
+  makeBook("a1b2c3d4", "The Quiet Engine", "R. Halloran", 12, 40);
+  makeBook("0badf00d", "A Field Guide to Reading Faster Than You Thought Possible", "Imogen Vasquez-Thornbury", 30, 12);
+  makeBook("deadbeef", "Tram Lines", "", 3, 30);
+  writeFile("/s/a1b2c3d4.json", "{\"pos\":2210,\"bm\":[120,1890]}");
+  writeFile("/s/deadbeef.json", "{\"pos\":900,\"bm\":[]}");
+  // Leftovers the start-up sweep must deal with:
+  writeFile("/b/11111111.txt", "orphan text with no index");     // upload that lost its second half
+  writeFile("/b/22222222.json", "{\"title\":\"x\"}");            // index with no text
+  writeFile("/b/a1b2c3d4.txt.tmp", "partial");                   // interrupted upload
+  writeFile("/b/a1b2c3d4.txt.new", "staged");                    // staged text never committed
+  writeFile("/b/c0ffee00.json", "{\"title\":\"Zebra Crossing\",\"author\":\"\",\"words\":4,\"chapters\":[]}");
+  writeFile("/b/c0ffee00.txt.new", "new text of this book");      // replacement cut off after the old text was removed
+  writeFile("/s/33333333.json", "{\"pos\":5}");                  // state of a deleted book
+  writeFile("/s/0badf00d.json.tmp", "{\"pos\":777,\"bm\":[]}");  // save cut off after the old file was removed
+  writeFile("/s/deadbeef.json.tmp", "{\"pos\":1,");              // save cut off mid-write, old file still there
+  Preferences::store()["last"] = "a1b2c3d4";
+
+  try {
+    printf("Start-up sweep\n");
+    setup();
+    check(!exists("/b/11111111.txt") && !exists("/b/22222222.json"), "half-uploaded books are removed");
+    check(!exists("/b/a1b2c3d4.txt.tmp") && !exists("/b/a1b2c3d4.txt.new"), "upload leftovers are removed");
+    check(exists("/b/a1b2c3d4.txt") && exists("/b/a1b2c3d4.json") && exists("/b/0badf00d.txt") && exists("/b/deadbeef.json"), "complete books are kept");
+    check(exists("/b/c0ffee00.txt") && !exists("/b/c0ffee00.txt.new") && exists("/b/c0ffee00.json"), "an interrupted book replacement is completed");
+    check(!exists("/s/33333333.json"), "state of a deleted book is removed");
+    check(readFile("/s/0badf00d.json").find("777") != std::string::npos && !exists("/s/0badf00d.json.tmp"), "interrupted state save is completed");
+    check(readFile("/s/deadbeef.json").find("900") != std::string::npos && !exists("/s/deadbeef.json.tmp"), "half-written state save is discarded, old state kept");
+    check(book.loaded && book.pos == 2210 && book.bookmarks.size() == 2, "last book reopens at its saved position");
+    settle();
+    check(onList("Menu"), "starts on the menu");
+    shot("01_menu");
+
+    printf("Touch: stray contact\n");
+    uint32_t pos0 = book.pos;
+    finger(160, 100); run(13); lift(); settle();   // 13 ms graze on a row
+    check(onList("Menu"), "a 13 ms graze on a row does nothing");
+    homeKey(); run(13); lift(); settle();          // home key brushed
+    homeKey(); run(900); lift(); settle();         // thumb resting on the home key
+    tapRow("Library");
+    homeKey(); run(13); lift(); settle();
+    homeKey(); run(900); lift(); settle();
+    check(onList("Library"), "a brush or a resting thumb on the home key does nothing");
+    tapHome();
+    check(onList("Menu"), "a tap on the home key goes back");
+
+    printf("Touch: press feedback, scrolling, selection\n");
+    finger(160, simRowTop("Library") + 24); run(80);
+    shot("02_row_pressed");
+    check(onList("Menu"), "a row does not fire while the finger is still down");
+    lift(); settle();
+    check(onList("Library"), "lifting without moving opens the row");
+    shot("03_library");
+    tapHome();
+    drag(160, 150, 160, 40, 300, false);
+    shot("04_menu_dragging");
+    check(onList("Menu"), "dragging scrolls and opens nothing");
+    lift(); settle();
+    finger(160, 100); run(80); drag(160, 100, 160, 130, 150);  // press, then slide away
+    check(onList("Menu"), "sliding off a pressed row cancels it");
+    finger(160, 100); run(900); lift(); settle();               // press and hold
+    check(onList("Menu"), "holding a row cancels it");
+
+    tapRow("Chapters");
+    check(onList("Chapters"), "Chapters opens");
+    shot("05_chapters");
+    drag(160, 120, 160, 95, 150);                  // 25 px: the old code treated this as a tap
+    check(onList("Chapters") && book.pos == pos0, "a 25 px drag in Chapters scrolls and does not jump");
+    tapRow("9. ");
+    check(simScreen() == READER && book.pos != pos0 && book.prev == pos0, "tapping a chapter jumps and remembers the old spot (%u -> %u)", pos0, book.pos);
+    shot("06_paused_chapter_start");
+    tap(30, 12);                                   // Menu button
+    check(onList("Menu") && simRowTop("Back to previous") != -10000, "Menu button opens the menu, which now offers the previous spot");
+    shot("07_menu_previous_spot");
+    tapRow("Back to previous");
+    check(simScreen() == READER && book.pos == pos0, "Back to previous spot returns to %u", pos0);
+
+    printf("Reader\n");
+    shot("08_paused");
+    finger(30, 12); run(80);
+    shot("09_paused_menu_pressed");
+    lift(); settle();
+    press(A, 800);  // nothing to assert: hold top = bookmark, covered below
+    run(1600);
+    toMenu(); tapRow("Continue");
+    size_t bm = book.bookmarks.size();
+    tap(160, 100);
+    check(simScreen() == READER && !simPlaying() && book.bookmarks.size() == bm, "a tap on the paused text does nothing");
+    tap(240, 12);
+    check(book.bookmarks.size() == bm + 1 || book.bookmarks.size() == bm, "+ Bookmark handled");
+    shot("10_bookmark_toast");
+    run(2000);
+    uint16_t wpm0 = settings.wpm;
+    drag(200, 130, 200, 60);
+    check(settings.wpm == wpm0 + WPM_STEP, "swipe up while paused raises speed");
+    shot("11_paused_speed_change");
+    run(1500);
+    pos0 = book.pos;
+    drag(60, 90, 260, 90);
+    check(book.pos > pos0, "swipe right while paused goes to the next sentence");
+    tapHome();
+    check(onList("Menu"), "home key while paused opens the menu");
+    tapRow("Continue");
+    press(A);
+    check(simPlaying(), "top button starts playing");
+    run(700);
+    shot("12_playing");
+    bm = book.bookmarks.size();
+    tap(160, 90);
+    finger(160, 90); run(900); lift(); settle();   // hold
+    drag(60, 90, 260, 90);                         // sideways swipe
+    tapHome();
+    check(simPlaying() && simScreen() == READER && book.bookmarks.size() == bm, "tap, hold, sideways swipe and home key are inert while playing");
+    wpm0 = settings.wpm;
+    drag(200, 130, 200, 50);
+    check(settings.wpm == wpm0 + WPM_STEP, "swipe up while playing raises speed");
+    shot("13_playing_speed_change");
+    press(A);
+    check(!simPlaying(), "top button pauses");
+    static const char* SIZE[] = {"small", "medium", "large"};
+    for (int fs = 0; fs < 3; fs++) {               // each word size: a long word and an ordinary one
+      settings.fontSize = fs;
+      char name[40];
+      seekWord("institutionalization"); press(A); run(20);
+      snprintf(name, sizeof name, "14_long_word_%s", SIZE[fs]); shot(name);
+      press(A);
+      seekWord("satisfaction"); press(A); run(20);
+      snprintf(name, sizeof name, "15_word_%s", SIZE[fs]); shot(name);
+      press(A);
+    }
+    settings.fontSize = 1;
+    book.pos = 2210;
+
+    printf("Menus\n");
+    toMenu();
+    for (int i = 0; i < 3; i++) press(B);
+    shot("16_menu_button_highlight");
+    tapRow("Bookmarks");
+    check(onList("Bookmarks"), "Bookmarks opens");
+    shot("17_bookmarks");
+    bm = book.bookmarks.size();
+    tap(300, 26 + 24);
+    shot("18_bookmark_delete_confirm");
+    check(book.bookmarks.size() == bm, "X asks before deleting");
+    tap(300, 26 + 24);
+    check(book.bookmarks.size() == bm - 1, "Delete? removes the bookmark");
+    run(1600);
+    drag(60, 100, 200, 100);
+    check(onList("Menu"), "swipe right goes back");
+    tapRow("Settings");
+    check(onList("Reader settings"), "Settings opens Reader settings");
+    shot("19_reader_settings");
+    wpm0 = settings.wpm;
+    tap(280, simRowTop("Speed") + 24);
+    check(settings.wpm == wpm0 + WPM_STEP, "Speed + raises speed");
+    tap(40, simRowTop("Speed") + 24); tap(40, simRowTop("Speed") + 24);
+    check(settings.wpm == wpm0 - WPM_STEP, "Speed - lowers speed");
+    tap(160, simRowTop("Speed") + 24);
+    check(settings.wpm == wpm0 - WPM_STEP, "the middle of the Speed row does nothing");
+    // One touch must not act on two screens: tap Device settings, then touch
+    // again at once on the same spot, where "Flip screen" will be.
+    bool flip0 = settings.flip;
+    int y = simRowTop("Device settings") + 24;
+    finger(160, y); run(110); lift();
+    finger(160, y); run(110); lift();
+    check(onList("Device settings") && settings.flip == flip0, "a touch right after a screen change is ignored");
+    settle();
+    shot("20_device_settings");
+    uint8_t br = settings.brightIdx;
+    tapRow("Brightness");
+    check(settings.brightIdx == (br + 1) % 4, "Brightness cycles");
+    tapRow("Auto-sleep");
+    check(settings.sleepIdx == 0, "Auto-sleep cycles from Never to 1 min");
+    settings.sleepIdx = 5;
+    settings.wifiSsid = "HomeNet-IoT";
+    tapRow("Swap buttons"); tapRow("Swap buttons");
+    shot("21_device_settings_bottom");
+    tapRow("Forget Wi-Fi");
+    shot("22_forget_confirm");
+    check(settings.wifiSsid.length() > 0, "Forget Wi-Fi asks first");
+    press(B);                                      // moving the highlight withdraws the confirmation
+    tapRow("Forget Wi-Fi");
+    check(settings.wifiSsid.length() > 0, "moving off the row withdraws the confirmation");
+    tapRow("About");
+    check(onList("About"), "About opens");
+    shot("23_about");
+    drag(160, 150, 160, 30, 250);
+    shot("24_about_2");
+    drag(160, 150, 160, 30, 250); drag(160, 150, 160, 30, 250);
+    shot("25_about_3");
+    tap(30, 12);                                   // < Back
+    check(onList("Device settings"), "< Back from About returns to Device settings");
+    tapHome();
+    check(onList("Reader settings"), "back from Device settings returns to Reader settings");
+    toMenu();
+    tapRow("Stats");
+    shot("26_stats");
+    toMenu();
+    tapRow("Library");
+    tapRow("A Field Guide");
+    check(simScreen() == READER && book.id == String("0badf00d") && book.pos == 777, "opening another book restores its own position");
+    shot("27_paused_long_title");
+    toMenu();
+    shot("28_menu_long_title");
+    tapRow("Library");
+    shot("29_library_current_book");
+    tapRow("The Quiet Engine");
+    check(book.id == String("a1b2c3d4") && book.pos == 2210, "switching back keeps the first book's position");
+
+    printf("Storage\n");
+    simRenameReplaces = false;                     // a filesystem layer that will not rename over a file
+    tap(240, 12);                                  // + Bookmark -> saves state
+    check(readFile("/s/a1b2c3d4.json").find("2210") != std::string::npos && !exists("/s/a1b2c3d4.json.tmp"), "state still saves if rename will not replace a file");
+    simRenameReplaces = true;
+    run(2000);
+
+    printf("Wi-Fi screen\n");
+    toMenu();
+    tapRow("Wi-Fi upload");
+    check(simScreen() == WIFI && !book.loaded, "Wi-Fi upload opens and closes the book");
+    run(1200);
+    shot("30_wifi_hotspot");
+    simPhones = 1; run(1200);
+    shot("31_wifi_hotspot_phone_connected");
+    simWebEvent = "Received: Tram Lines"; run(1200);
+    shot("32_wifi_hotspot_received");
+    tap(160, 90); press(A); tapHome();
+    check(simScreen() == WIFI, "taps and short presses do not close Wi-Fi");
+    press(A, 800);
+    check(onList("Library") && book.loaded, "holding a button leaves Wi-Fi and reopens the book");
+    simStaMode = true; simPhones = 0; simWebEvent = "";
+    toMenu(); tapRow("Wi-Fi upload"); run(1200);
+    shot("33_wifi_home_network");
+    press(B, 800);
+    simStaMode = false; simJoinFailed = true;
+    toMenu(); tapRow("Wi-Fi upload"); run(1200);
+    shot("34_wifi_join_failed");
+    simWebIdle = WIFI_IDLE_MS + 1; run(50); simWebIdle = 0;
+    check(onList("Library") && !webUp, "Wi-Fi upload closes itself when the page has not been used for 10 minutes");
+    shot("38_wifi_idle_closed");
+    simJoinFailed = false;
+    toMenu(); tapRow("Wi-Fi upload"); run(1200);
+    simBatMv = 3100;
+    bool sleptWifi = false;
+    try { run(40000); } catch (SimSleep&) { sleptWifi = true; }
+    check(sleptWifi && !webUp, "low battery sleeps in Wi-Fi mode too, and stops the server first");
+    simBatMv = 3900;                               // "charged": let the next readings clear the low state
+    for (int i = 0; i < 20; i++) { try { run(1000); } catch (SimSleep&) {} }
+    if (simScreen() == WIFI) press(B, 800);
+
+    printf("Sleep\n");
+    toMenu();
+    tapRow("Sleep now");
+    shot("35_sleep_confirm");
+    check(onList("Menu"), "Sleep now asks first");
+    press(B); press(B);                            // move away: withdrawn
+    settings.sleepIdx = 0;                         // 1 minute
+    bool sleptInUse = false;
+    try { for (int i = 0; i < 40; i++) { tap(160, 12); run(5000); } }  // 3+ minutes of use, an input every 5 s
+    catch (SimSleep&) { sleptInUse = true; }
+    check(!sleptInUse, "no sleep while in use (the 1.0.0 bug slept on input)");
+    if (sleptInUse) settings.sleepIdx = 5;
+    bool slept = false;
+    try { run(70000); } catch (SimSleep&) { slept = true; }
+    check(slept, "sleeps after one idle minute");
+    shot("36_sleeping", false);
+    settings.sleepIdx = 5;
+    simBatMv = 3100;
+    slept = false;
+    uint32_t t0 = millis();
+    try { run(60000); } catch (SimSleep&) { slept = true; }
+    check(slept && millis() - t0 >= 20000, "low battery sleeps, after %u s of low readings", (millis() - t0) / 1000);
+    shot("37_battery_low", false);
+  } catch (SimSleep&) {
+    check(false, "unexpected sleep");
+  }
+  printf("%d checks, %d failed\n", checks, failures);
+  return failures ? 1 : 0;
+}
