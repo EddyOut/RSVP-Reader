@@ -26,7 +26,7 @@ Moving the cover from the back to the face:
 ## Before you print
 
 1. **Caliper the battery.** The default is the 1000 mAh "803040" cell: 8 x 30 x 42 mm with a 60 to 70 mm lead and a 1.25 mm two-pin plug. Pouch cells often run a few tenths over nominal, so measure the thickness at the thickest point and the width across the tape. The bay allows 0.3 mm each side, 0.4 mm on top for swelling, and 0.4 mm at the far end. If your cell is larger, set `BATT_T`, `BATT_W` and `BATT_L` at the top of `rsvp_case.py` and rebuild (see below). The case width and thickness follow. Every millimetre of cell thickness adds a millimetre to the case, and the cell can be up to 42 mm long without making the case longer.
-2. **Measure one height.** With calipers, measure from the top of the glass to the back of the PCB, at a spot with no components. The model assumes **7.8 mm** (`GLASS_TOP_ABOVE_PCB_BACK`). LilyGO publishes the board and the touch glass as separate models, so this is the one stack dimension that is derived rather than read directly. The bezel, button stems and USB opening all key off it. Also measure the glass width. The listing says 31 mm and LilyGO's model 32.0 mm, and the pocket allows 0.15 mm a side (`GLASS_W`, `FIT`).
+2. **Glass and stack: measured.** The model uses caliper readings from the reader's own board: **7.8 mm** from the top of the glass to the back of the PCB (`GLASS_TOP_ABOVE_PCB_BACK`), and a **32.07 x 55 x 1.35 mm** glass (`GLASS_W`, `GLASS_L`, `GLASS_T`). LilyGO's models give 7.78 mm and a 1.0 mm cover glass, with the touch sensor's extra 0.4 mm drawn only inboard. Measured at the edge, the glass is 1.35 mm, and the cradle rails press on the underside of that edge, so `GLASS_T` sets their height. The bezel, button stems and USB opening key off the 7.8 mm. The pocket allows 0.15 mm a side around the glass (`FIT`). For a different board, measure these again: thickness at the very edge, beside the PCB, where the rails land.
 3. **Print `rsvp_case_fitcheck.3mf` first.** It is the front 5 mm of the body: the bezel, the glass pocket and both buttons. It takes about 3 g. Press the board into it face down and check three things: the glass seats flat with no rock, the opening frames the display evenly, and each button clicks with a light press. If the buttons feel dead or need a hard push, the stack height differs from 7.8 mm. Adjust `GLASS_TOP_ABOVE_PCB_BACK` and rebuild.
 4. **No pin headers.** The case assumes the header holes along the long edges are empty.
 
@@ -59,7 +59,7 @@ RST is behind the small hole in the side wall, near the USB end. To force downlo
 
 ## How it works
 
-- **Glass retention.** The glass is the reference for the whole case. It sits in a pocket that follows its rounded top edge, under a 0.8 mm bezel rim. The cradle rails clamp its long edges from behind, and small crush ribs on the rails take up print tolerance. The PCB hangs off the display as LilyGO assembles it. Nothing in the case presses on the board itself.
+- **Glass retention.** The glass is the reference for the whole case. It sits in a pocket that follows its rounded top edge, under a 0.8 mm bezel rim. The cradle rails clamp its long edges from behind, against the underside of the 1.35 mm edge, and 0.25 mm crush ribs on the rails take up print tolerance. The PCB hangs off the display as LilyGO assembles it. Nothing in the case presses on the board itself.
 - **Buttons.** The switches face forward on the PCB ledge, 4.9 mm below the face. Each flexure carries a stem that rests 0.15 mm above its plunger. Posts on the cradle back the PCB behind each switch, so a press never flexes the board or loads the display bond.
 - **Pocket protection.**
   - Keys and coins: the cover leaves a 0.8 mm air gap over the glass.
@@ -82,7 +82,8 @@ This writes `print/*.3mf` (oriented for printing) and `print/*.step` (in assembl
 |---|---|---|
 | `BATT_T`, `BATT_W`, `BATT_L` | 8.0, 30.0, 42.0 | Cell size; case thickness follows `BATT_T`, width follows `BATT_W` |
 | `BATT_SIDE`, `BATT_SPARE` | 0.3, 0.4 | Clearance beside and above the cell |
-| `GLASS_TOP_ABOVE_PCB_BACK` | 7.78 | Measured stack height (see above) |
+| `GLASS_TOP_ABOVE_PCB_BACK` | 7.80 | Measured stack height (see above) |
+| `GLASS_W`, `GLASS_T` | 32.07, 1.35 | Measured glass width and edge thickness; `GLASS_T` sets where the rails clamp |
 | `FIT` | 0.15 | Clearance around the glass |
 | `STEM_GAP` | 0.15 | Button stem to plunger at rest; lower for a lighter press |
 | `BTN_T` | 0.7 | Flexure thickness; thinner is lighter and less durable |

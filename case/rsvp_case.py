@@ -39,23 +39,23 @@ PCB_W = 25.5            # x
 PCB_L = 60.7            # y, 0..PCB_L
 PCB_T = 1.2             # z, -PCB_T..0
 
-# Touch cover glass: 32 x 55, elliptical corners (6 x 8), 1.0 thick slab with a
-# 2.5 mm rounded top edge. It overhangs the PCB by 3.25 mm on each long side.
-GLASS_W = 32.0
+# Touch cover glass: 32 x 55 (32.07 measured), elliptical corners (6 x 8),
+# rounded top edge. It overhangs the PCB by about 3.3 mm on each long side.
+GLASS_W = 32.07         # measured; LilyGO's model says 32.0
 GLASS_L = 55.0
 GLASS_Y0 = 4.16         # USB-end edge of the glass
 GLASS_CA = 6.0          # corner ellipse, x semi-axis
 GLASS_CB = 8.0          # corner ellipse, y semi-axis
-GLASS_T = 1.0           # slab thickness (touch sensor film sits inside the slab outline)
+GLASS_T = 1.35          # measured at the edge: cover glass plus touch sensor (model: 1.0 + 0.4 inboard)
+                        # The cradle rails bear on the underside, so this sets their height.
 # The real corners are slightly fuller than an ellipse; the pocket uses tighter
 # corner axes so the corners get clearance too (checked against LilyGO's STEP).
 POCKET_CORNER = (5.4, 7.3)
 
-# Height of the glass top above the PCB back face. This is the one stack
-# dimension that could not be read directly off a touch-version model:
-# LilyGO's LCD module (5.18 above the PCB front) + 1.4 touch stack.
-# CHECK WITH CALIPERS: glass top to PCB back, away from components. Expect ~7.8.
-GLASS_TOP_ABOVE_PCB_BACK = 7.78
+# Height of the glass top above the PCB back face: LilyGO's LCD module (5.18
+# above the PCB front) + the touch stack. Measured with calipers, glass top to
+# PCB back away from components: 7.8 (7.78 derived from the models).
+GLASS_TOP_ABOVE_PCB_BACK = 7.80
 
 ACTIVE = (-11.35, 11.35, 12.18, 54.90)   # LCD active area x0, x1, y0, y1
 
@@ -231,9 +231,10 @@ def make_body() -> cq.Workplane:
     body = body.cut(box(-CAV_X, CAV_X, CAV_Y0, GLASS_Y0 - FIT - 0.25, Z_PLATE_UNDER, Z_GLASS_BOT + 0.01))
 
     # Glass pocket, stepped to follow the glass's rounded top edge.
-    # (inset from glass edge, height above the glass underside)
-    for inset, h in ((-FIT, 0.80), (0.30, 0.95), (0.90, GLASS_T + 0.06)):
-        body = body.cut(glass_prism(-inset, Z_GLASS_BOT - h, Z_GLASS_BOT + 0.3))
+    # (inset from glass edge, depth of the step below the glass top; the last
+    # step is the 0.9 mm lip that holds the glass, 0.06 clear of it)
+    for inset, d in ((-FIT, 0.20), (0.30, 0.05), (0.90, -0.06)):
+        body = body.cut(glass_prism(-inset, Z_GLASS_TOP + d, Z_GLASS_BOT + 0.3))
 
     # Display opening: the whole active area, the home-key ring and the glass's
     # touch margin stay uncovered. 45 degree lead-in at the face.
