@@ -6,6 +6,8 @@ Hardware: LilyGO T-Display-S3 **touch** version (ESP32-S3R8, 16 MB flash, 8 MB P
 
 > **Battery polarity:** before you plug the battery in, check that its red wire lines up with the **+** mark next to the board's battery socket. Cheap LiPo leads are sometimes wired the opposite way, and a reversed battery can destroy the charger chip. If they don't match, swap the pins in the plug (lift the small plastic tabs) or use a different lead.
 
+A 3D printed pocket case (Bambu Lab A1 mini, 3MF files) is in [`case/`](case/README.md).
+
 ## Build and flash
 
 You need PlatformIO: either the VS Code extension or PlatformIO Core (`pip install platformio`).
