@@ -70,6 +70,7 @@
 #define LONG_PRESS_MS 650
 #define MAX_BOOKMARKS 50
 #define SAVE_EVERY_MS 30000   // save reading position this often while reading
+#define PAGE_INFO_MS 4000     // Page mode: how long a tap shows the chapter and page number
 #define UNDO_MIN_WORDS 50     // jumps further than this remember where you were
 
 // ---------------------------------------------------------------------------
@@ -103,4 +104,4 @@
 
 // Release version. Bump this by hand for a release (see README, "Versions").
 // The build number and commit shown in About come from git at build time.
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.2.0"

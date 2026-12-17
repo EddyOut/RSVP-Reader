@@ -1,6 +1,6 @@
 # RSVP Reader (LilyGO T-Display-S3 Touch)
 
-A pocket speed-reader. It shows one word at a time with a red focus letter that stays put, so your eyes don't move. Books come from DRM-free EPUB (or .txt) files that you upload over Wi-Fi from your phone or PC.
+A pocket speed-reader. It shows one word at a time with a red focus letter that stays put, so your eyes don't move. When you want to see the text around your place, **Page mode** shows the same book as ordinary pages. Books come from DRM-free EPUB (or .txt) files that you upload over Wi-Fi from your phone or PC.
 
 Hardware: LilyGO T-Display-S3 **touch** version (ESP32-S3R8, 16 MB flash, 8 MB PSRAM, 1.9" 170x320 ST7789, CST816 touch) and a 3.7 V 1000 mAh LiPo with a JST 1.25 mm plug.
 
@@ -49,7 +49,7 @@ Touch is deliberately almost inert here, so holding the reader cannot interrupt 
 
 | Action | What it does |
 |---|---|
-| Top button (KEY) | Pause |
+| Top button (KEY) | Pause (to the sentence, or to the page: see Page mode) |
 | Top button, hold | Add a bookmark at the current word |
 | Bottom button (BOOT) | Back one sentence (twice quickly = previous sentence) |
 | Bottom button, hold | Pause and open the menu |
@@ -69,11 +69,33 @@ The paused screen shows the surrounding sentence (current word in red), chapter,
 | Bottom button (BOOT) | Back one sentence |
 | Bottom button, hold, or the home key, or the menu button (three bars, top left) | Open the menu |
 | The add-bookmark button (a plus and a ribbon, top right), or touch and hold the text | Add a bookmark |
+| The page button (a sheet of text, beside the menu button) | Page mode |
 | Swipe up / down | Faster / slower |
 | Swipe left / right | Back one sentence / forward one sentence |
 | Tap the text | Nothing (play and pause are on the KEY button) |
 
 A thin progress bar runs along the bottom edge, with small gaps marking chapter starts. After any pause, the first few words come a little slower, then ramp up to full speed. The reader also pauses longer on long words, commas, sentence ends, and paragraph breaks. A word too long for the chosen size is shown smaller so it still fits with its focus letter on the mark.
+
+**Page mode**
+
+The paused book as ordinary pages: only the text and the progress bar. It shares one place with the one-word reader. The place is a word, not a page number, so it is the same in both and survives a change of text size.
+
+| Action | What it does |
+|---|---|
+| Top button (KEY), or swipe left | Next page |
+| Bottom button (BOOT), or swipe right | Previous page |
+| Top button, hold | Read on from this page one word at a time. Pausing brings you back to the page, with the word you stopped on in red |
+| Bottom button, hold, or the home key | Open the menu |
+| Tap anywhere | Show the chapter, the page number within it, % read and the battery for a few seconds |
+| Touch and hold | Bookmark this page (a ribbon shows in the top right corner) |
+
+- **Getting in and out:** the page button on the paused screen, or **Menu > Read as pages**. **Menu > Read word by word** goes back. Each book remembers which mode it was in.
+- **Settings > When paused: Page** makes every pause land on the page, so the buttons alone take you from words to page and back: tap the top button to pause onto the page, hold it to carry on.
+- **Settings > Page text:** Large is seven lines, about 35 words a page; Small is eight lines, about 50.
+- Taps never turn a page, on purpose: page turns are on the buttons (and on a full sideways swipe). The swipe directions are the usual e-reader ones, which is the opposite of the paused screen's "swipe left = back a sentence".
+- Reading on from a page starts at the page's first word, or at the red word if you have not turned since arriving.
+- A chapter always starts on a fresh page. If it opens with its heading (a short first paragraph that is the chapter's title, or does not end like a sentence), the heading is drawn in amber.
+- Not in Page mode: italics and bold (the reader stores plain text), highlights, search, and a time-left estimate. Stats count only words read one at a time.
 
 **Menus** (Menu, Library, Chapters, Bookmarks, Settings, Stats)
 
@@ -92,7 +114,9 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 
 **Settings** opens the reader settings:
 - Speed: tap **-** or **+**.
-- Word size: Small, Medium, or Large.
+- Word size: Small, Medium, or Large (the one-word reader).
+- When paused: Sentence (default) or Page.
+- Page text: Small or Large (Page mode).
 - Device settings, which holds the rest:
   - Brightness.
   - Auto-sleep: 1, 2, 5, 10, or 30 minutes, or Never. The default is 5 minutes.
@@ -105,18 +129,18 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 ## Power
 
 - Battery level appears top-right. It shows "USB" when the board runs from USB with no battery, or while it charges.
-- Your position saves every 30 seconds while reading, whenever you pause, and before sleep. Each book keeps its own place and bookmarks.
-- **Auto-sleep:** after the idle time set in Device settings (not while playing, and not in Wi-Fi mode), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake.** The menu opens with *Continue reading* highlighted. You can also choose **Menu > Sleep now**.
+- Your position saves every 30 seconds while reading or turning pages, whenever you pause, and before sleep. Each book keeps its own place and bookmarks.
+- **Auto-sleep:** after the idle time set in Device settings (not while playing, and not in Wi-Fi mode; in Page mode the time counts from the last page turn), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake.** The menu opens with *Continue reading* highlighted. You can also choose **Menu > Sleep now**.
 - **Wi-Fi and CPU speed:** the Wi-Fi radio is off except on the Wi-Fi upload screen. The reading screen runs the processor at a third of its full speed (`CPU_MHZ_READING` in `src/config.h`); menus, opening a book and Wi-Fi run at full speed. About shows the reading speed in use and how long one word takes to draw.
 - **Low battery:** below about 3.2 V the reader saves and sleeps on its own rather than run the cell flat, in Wi-Fi mode as well.
 - The BOOT button can't wake it, on purpose: holding BOOT during a wake could drop the chip into download mode.
 
 ## Versions
 
-**About** (Settings > Device settings > About) and the upload page show which build is running, for example `1.1.0 build 12 (a1b2c3d)`.
+**About** (Settings > Device settings > About) and the upload page show which build is running, for example `1.2.0 build 18 (a1b2c3d)`.
 
-- `1.1.0` is the release version. Change `FW_VERSION` in `src/config.h` by hand when you make a release.
-- `build 12` is the number of commits on the branch you built from, so it goes up by one with every commit without anyone touching it.
+- `1.2.0` is the release version. Change `FW_VERSION` in `src/config.h` by hand when you make a release.
+- `build 18` is the number of commits on the branch you built from, so it goes up by one with every commit without anyone touching it.
 - `a1b2c3d` is the commit. A `+` in About (or "modified" on the upload page) means the build included changes that were not committed.
 
 `scripts/version.py` reads these from git on every build. A copy of the source without git history (a downloaded zip) shows build 0.
@@ -139,6 +163,7 @@ src/config.h                    pins, touch and reader tuning, limits, release v
 src/lgfx_tdisplay.h             LovyanGFX display setup (i8080 8-bit bus)
 src/main.cpp                    UI, reader engine, buttons, sleep
 src/gesture.cpp                 touch report validation and gesture recogniser (no hardware code)
+src/paginate.cpp                Page mode: line and page breaks (no hardware code)
 src/appass.h                    hotspot password generator (no hardware code)
 src/touch.cpp                   CST816 (and early CST328) touch driver
 src/storage.cpp                 LittleFS books, positions, bookmarks; settings/stats in NVS
@@ -149,6 +174,7 @@ scripts/embed_web.py            pre-build step: inline + gzip page -> src/web_in
 scripts/version.py              pre-build step: build number and commit -> src/build_info.h
 test/test_gesture/              unit tests for the touch logic (run on a PC)
 test/test_appass/               unit tests for the hotspot password generator
+test/test_paginate/             unit tests for Page mode's layout
 sim/                            PC simulator: scripted input, behaviour checks, screenshots
 ```
 
@@ -156,22 +182,23 @@ sim/                            PC simulator: scripted input, behaviour checks, 
 
 HTTP API used by the page: `GET /api/info`, `GET /api/books`, `POST /api/upload?id=&kind=txt|json&size=` (multipart), `POST /api/delete?id=`, `POST /api/wifi` (ssid, pass). A book is uploaded as its text and then its index; the reader keeps the new text aside and swaps both in together when the index arrives, so a failed upload never damages the copy already there.
 
-Storage format: `/b/<id>.txt` holds words separated by spaces with one paragraph per line. `/b/<id>.json` holds title, author, word count, and chapters as `[title, wordIndex]`. `/s/<id>.json` holds the position, bookmarks, and the previous spot. Files are written under a temporary name and renamed into place. At start-up the reader clears out anything an interrupted upload or save left behind.
+Storage format: `/b/<id>.txt` holds words separated by spaces with one paragraph per line. `/b/<id>.json` holds title, author, word count, and chapters as `[title, wordIndex]`. `/s/<id>.json` holds the position, bookmarks, the previous spot, and whether the book is in Page mode. Files are written under a temporary name and renamed into place. At start-up the reader clears out anything an interrupted upload or save left behind.
 
 ## Testing without the board
 
 Two checks run on a PC, so most changes can be tried before flashing.
 
 ```
-pio test -e native      # unit tests: touch validation, gestures, hotspot password
+pio test -e native      # unit tests: touch validation, gestures, hotspot password, page layout
 sim/run.sh              # simulator: needs g++ and python3 with Pillow
 ```
 
-The simulator compiles the real `main.cpp`, `gesture.cpp` and `storage.cpp` against small stand-ins for the hardware (`sim/stubs/`), drives them with scripted touches and button presses on a simulated clock, prints pass/fail checks, and writes a screenshot of every screen to `sim/out/`. Edit the script in `sim/sim.cpp` to cover something new. The touch driver itself (`touch.cpp`) and the web server (`web.cpp`) need the real hardware and are not covered.
+The simulator compiles the real `main.cpp`, `gesture.cpp`, `paginate.cpp` and `storage.cpp` against small stand-ins for the hardware (`sim/stubs/`), drives them with scripted touches and button presses on a simulated clock, prints pass/fail checks, and writes a screenshot of every screen to `sim/out/`. Edit the script in `sim/sim.cpp` to cover something new. The touch driver itself (`touch.cpp`) and the web server (`web.cpp`) need the real hardware and are not covered.
 
 ## Tuning on your board
 
 - **Touch.** Set `TOUCH_TRACE` to 1 in `src/config.h` and open the serial monitor: every raw sample and every recognised gesture is printed. Use it to check the orientation (`TOUCH_SWAP_XY` / `TOUCH_INVERT_X` / `TOUCH_INVERT_Y`) and to adjust the gesture thresholds next to them (tap slop, swipe distances, minimum tap time). Touching the home key should print `home` with raw coordinates near 85, 360.
 - **Which physical button is "top".** Use Swap buttons if needed.
+- **Page mode text.** The two sizes (font, line height, lines a page) are `PAGE_STYLES` in `src/main.cpp`.
 - **Battery % curve.** It is a rough LiPo table; adjust it in `batteryPct()`. The low-battery cutoff is `BAT_CUTOFF_MV` in `src/config.h`.
 - **Display colours and offset.** If colours look inverted or the image is shifted, check `invert` / `offset_x` in `src/lgfx_tdisplay.h`.

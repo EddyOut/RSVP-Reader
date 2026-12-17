@@ -3,6 +3,7 @@
 // button and touch input on a simulated clock, checks behaviour, and saves a
 // PNG of each screen (see sim/run.sh).
 #include <sys/stat.h>
+#include <algorithm>
 #include <cstdarg>
 #include <fstream>
 #include <functional>
@@ -12,6 +13,7 @@
 #include "Preferences.h"
 #include "app.h"
 #include "appass.h"
+#include "paginate.h"
 #include "lgfx_tdisplay.h"
 
 extern LGFX tft;
@@ -24,6 +26,15 @@ int simRowCount();
 int simRowTop(const char* prefix);
 const char* simSelLabel();
 int simMaxScroll();
+bool simPage();
+int simPageIndex();
+int simPageCount();
+uint32_t simPageFirst();
+uint32_t simSecStart();
+uint32_t simSecEnd();
+bool simPageMarked();
+bool simPageInfo();
+int simPageHeadWords();
 
 // --- simulated hardware ------------------------------------------------------
 static uint32_t simMs = 5000;
@@ -107,16 +118,23 @@ enum { A = 0, B = 1 };
 enum { READER = 0, LIST = 1, WIFI = 2 };
 static bool onList(const char* title) { return simScreen() == LIST && !strcmp(simListTitle(), title); }
 
-// Scroll a row into view with real drags, then tap it at x.
-static bool tapRow(const char* label, int x = 160) {
+// Scroll a row into view with real drags. Returns its top edge, or -10000.
+static int showRow(const char* label) {
   for (int i = 0; i < 30; i++) {
     int top = simRowTop(label);
-    if (top == -10000) return false;
+    if (top == -10000) return top;
     if (top < HEADER_ROWS_Y) drag(200, 60, 200, 60 + min(100, HEADER_ROWS_Y - top + 6), 200);
     else if (top + ROW_PX > SCREEN_H) drag(200, 150, 200, 150 - min(100, top + ROW_PX - SCREEN_H + 6), 200);
-    else { tap(x, top + ROW_PX / 2); return true; }
+    else return top;
   }
-  return false;
+  return -10000;
+}
+// ...then tap it at x.
+static bool tapRow(const char* label, int x = 160) {
+  int top = showRow(label);
+  if (top == -10000) return false;
+  tap(x, top + ROW_PX / 2);
+  return true;
 }
 static void toMenu() {  // from anywhere in the menus
   for (int i = 0; i < 4 && !onList("Menu"); i++) {
@@ -165,12 +183,18 @@ static const char* PARA[] = {
     "Counterrevolutionaries, institutionalization, uncharacteristically: the long words were the real test of the thing.",
 };
 
-static void makeBook(const char* id, const char* title, const char* author, int chapters, int parasPerChapter) {
+// headings: each chapter opens with its title as a paragraph of its own, as most EPUBs do.
+static void makeBook(const char* id, const char* title, const char* author, int chapters, int parasPerChapter, bool headings = false) {
   std::string text, meta = std::string("{\"title\":\"") + title + "\",\"author\":\"" + author + "\",\"chapters\":[";
   int words = 0;
   static const char* NAMES[] = {"The Workshop", "A Word at a Time", "Morning Trams", "The Dial", "Water Over Stones", "An Unreasonable Satisfaction", "What the Long Words Were For"};
   for (int c = 0; c < chapters; c++) {
     meta += std::string(c ? "," : "") + "[\"" + std::to_string(c + 1) + ". " + NAMES[c % 7] + "\"," + std::to_string(words) + "]";
+    if (headings) {
+      std::string h = std::to_string(c + 1) + ". " + NAMES[c % 7];
+      text += h + "\n";
+      words += 1 + (int)std::count(h.begin(), h.end(), ' ');
+    }
     for (int p = 0; p < parasPerChapter; p++) {
       const char* s = PARA[(c + p) % 6];
       text += std::string(s) + "\n";
@@ -211,6 +235,7 @@ int main(int argc, char** argv) {
   makeBook("a1b2c3d4", "The Quiet Engine", "R. Halloran", 12, 40);
   makeBook("0badf00d", "A Field Guide to Reading Faster Than You Thought Possible", "Imogen Vasquez-Thornbury", 30, 12);
   makeBook("deadbeef", "Tram Lines", "", 3, 30);
+  makeBook("10c0ffee", "Long Haul", "", 1, 1600, true);  // one chapter of about 30,000 words
   writeFile("/s/a1b2c3d4.json", "{\"pos\":2210,\"bm\":[120,1890]}");
   writeFile("/s/deadbeef.json", "{\"pos\":900,\"bm\":[]}");
   // Leftovers the start-up sweep must deal with:
@@ -374,7 +399,7 @@ int main(int argc, char** argv) {
     // One touch must not act on two screens: tap Device settings, then touch
     // again at once on the same spot, where "Flip screen" will be.
     bool flip0 = settings.flip;
-    int y = simRowTop("Device settings") + 24;
+    int y = showRow("Device settings") + 24;
     finger(160, y); run(110); lift();
     finger(160, y); run(110); lift();
     check(onList("Device settings") && settings.flip == flip0, "a touch right after a screen change is ignored");
@@ -421,6 +446,121 @@ int main(int argc, char** argv) {
     shot("29_library_current_book");
     tapRow("The Quiet Engine");
     check(book.id == String("a1b2c3d4") && book.pos == 2210, "switching back keeps the first book's position");
+
+    printf("Page mode\n");
+    const char* STATE = "/s/a1b2c3d4.json";
+    check(!simPage(), "a book starts in Word mode");
+    shot("60_paused_page_button");
+    tap(77, 12);                                   // Page button on the paused screen
+    check(simScreen() == READER && simPage() && readFile(STATE).find("\"page\":true") != std::string::npos, "the Page button switches to Page mode and saves it");
+    check(book.pos == 2210 && simPageMarked(), "the page opens at the word you were on, marked (page %d of %d)", simPageIndex() + 1, simPageCount());
+    shot("61_page_arrival_hint", false);
+    run(2600);
+    shot("62_page_marked");
+    check(simCpuMhz == CPU_MHZ_READING, "Page mode runs at the reading clock speed (%u MHz)", simCpuMhz);
+    int pg = simPageIndex();
+    uint32_t first = simPageFirst();
+    press(A);
+    check(simPageIndex() == pg + 1 && book.pos == simPageFirst() && book.pos > 2210 && !simPageMarked(), "top button turns to the next page and moves the place to its first word");
+    shot("63_page_next");
+    uint32_t second = book.pos;
+    press(B);
+    check(simPageIndex() == pg && book.pos == first, "bottom button turns back to the page before");
+    drag(260, 90, 60, 90);
+    check(book.pos == second, "swipe left turns to the next page");
+    drag(60, 90, 260, 90);
+    check(book.pos == first, "swipe right turns back");
+    tap(300, 90); tap(20, 90);
+    check(book.pos == first && !simPageInfo(), "taps at the edges do not turn pages");
+    tap(160, 90);
+    check(simPageInfo() && book.pos == first, "a tap shows the chapter and page number");
+    shot("64_page_details", false);
+    run(PAGE_INFO_MS + 200);
+    check(!simPageInfo(), "the details go away by themselves");
+    bm = book.bookmarks.size();
+    finger(160, 90); run(900); lift(); settle();
+    check(book.bookmarks.size() == bm + 1 && book.bookmarks.end() != std::find(book.bookmarks.begin(), book.bookmarks.end(), first), "press and hold bookmarks the page");
+    run(1600);
+    shot("65_page_bookmarked");
+    // Across a chapter boundary and back.
+    uint32_t secStart = simSecStart(), secEnd = simSecEnd();
+    for (int i = 0; i < 200 && book.pos < secEnd; i++) press(A);
+    check(book.pos == secEnd && simPageIndex() == 0 && simSecStart() == secEnd, "the last page of a chapter turns to the first page of the next");
+    shot("66_page_chapter_start");
+    press(B);
+    check(book.pos < secEnd && simSecStart() == secStart && simPageIndex() == simPageCount() - 1 && book.pos == simPageFirst(), "turning back from a chapter's first page shows the last page of the one before");
+    shot("67_page_chapter_end");
+    press(A);
+    check(book.pos == secEnd, "and forward again returns to the chapter's first page");
+    // Back to one word at a time, and back to the page.
+    btnDown[A] = true; run(LONG_PRESS_MS + 40);
+    check(simPlaying() && book.pos == secEnd, "holding the top button reads on from this page, one word at a time");
+    btnDown[A] = false; run(3000);
+    check(simPlaying() && book.pos > secEnd, "letting go of the button does not pause");
+    press(A);
+    check(!simPlaying() && simPage() && book.pos > secEnd && simPageMarked(), "pausing returns to the page, with the word you stopped on marked");
+    shot("68_page_after_pause");
+    uint32_t place = book.pos;
+    int pagesLarge = simPageCount();
+    toMenu();
+    shot("69_menu_in_page_mode");
+    tapRow("Settings"); tapRow("Page text");
+    check(settings.pageSize == 0, "Page text switches to Small");
+    shot("70_reader_settings_page_rows");
+    toMenu(); tapRow("Continue");
+    check(book.pos == place && simPageCount() < pagesLarge && simPageFirst() <= place, "a change of text size keeps the place (%d pages, was %d)", simPageCount(), pagesLarge);
+    shot("71_page_small_text");
+    toMenu(); tapRow("Settings"); tapRow("Page text");
+    // Per book, and remembered.
+    toMenu(); tapRow("Library"); tapRow("Tram Lines");
+    check(simScreen() == READER && !simPage(), "Page mode is per book: another book opens in Word mode");
+    toMenu(); tapRow("Library"); tapRow("The Quiet Engine");
+    check(simPage() && book.pos == place, "and the first book comes back in Page mode at its place");
+    // Ends of the book.
+    book.pos = 0; press(B);
+    check(book.pos == 0 && simPage(), "the first page does not turn back");
+    run(1600);
+    book.pos = book.wordCount - 1; press(A);
+    check(book.pos == book.wordCount - 1, "the last page does not turn forward");
+    shot("72_page_end_of_book", false);
+    run(1600);
+    press(A, 800);
+    check(!simPlaying(), "holding to read on the last word does not start");
+    run(1600);
+    // The menu switches back; "When paused: Page" brings the page up on every pause.
+    book.pos = place;
+    toMenu(); tapRow("Read word by word");
+    check(simScreen() == READER && !simPage() && readFile(STATE).find("page") == std::string::npos, "the menu switches back to Word mode and saves it");
+    toMenu(); tapRow("Settings"); tapRow("When paused");
+    check(settings.pausePage, "When paused switches to Page");
+    toMenu(); tapRow("Continue");
+    press(A); run(1500);
+    check(simPlaying() && !simPage(), "the words run as usual");
+    press(A);
+    check(!simPlaying() && simPage() && simPageMarked(), "with When paused set to Page, pausing shows the page");
+    toMenu(); tapRow("Settings"); tapRow("When paused");
+    check(!settings.pausePage, "When paused switches back to Sentence");
+    // A chapter too long to lay out in one go is cut into sections at a paragraph start.
+    toMenu(); tapRow("Library"); tapRow("Long Haul");
+    toMenu(); tapRow("Read as pages"); run(2600);
+    check(simPageHeadWords() == 3, "a chapter's short first paragraph is drawn as its heading (%d words)", simPageHeadWords());
+    shot("73_page_chapter_heading");
+    check(simPage() && simSecStart() == 0 && simSecEnd() < book.wordCount, "a 30,000-word chapter is laid out in sections (first ends at word %u of %u)", simSecEnd(), book.wordCount);
+    uint32_t cut = simSecEnd();
+    check(cut >= PG_SECTION_WORDS && wordParaEnd(cut - 1), "the cut is at the start of a paragraph");
+    book.pos = cut - 150;
+    for (int i = 0; i < 20 && book.pos < cut; i++) press(A);
+    check(book.pos == cut && simSecStart() == cut, "pages turn across the cut");
+    press(B);
+    check(book.pos < cut && simSecEnd() == cut && book.pos == simPageFirst() && simPageIndex() == simPageCount() - 1, "and back across it");
+    press(A);
+    check(book.pos == cut, "landing on the same page again");
+    toMenu(); tapRow("Read word by word");
+    toMenu(); tapRow("Library"); tapRow("The Quiet Engine");
+    check(simScreen() == READER && simPage(), "the first book is still in Page mode");
+    toMenu(); tapRow("Read word by word");
+    book.pos = 2210;
+    check(simScreen() == READER && !simPage(), "back in Word mode for the rest of the script");
 
     printf("Storage\n");
     simRenameReplaces = false;                     // a filesystem layer that will not rename over a file

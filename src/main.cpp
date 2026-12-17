@@ -7,6 +7,7 @@
 #include <algorithm>
 #include "lgfx_tdisplay.h"
 #include "app.h"
+#include "paginate.h"
 #include "build_info.h"
 
 using lgfx::textdatum_t;
@@ -45,6 +46,14 @@ static const lgfx::IFont* F_SMALL = &fonts::FreeSans9pt7b;       // secondary te
 static const lgfx::IFont* F_TEXT = &fonts::FreeSans12pt7b;
 static const lgfx::IFont* F_TITLE = &fonts::FreeSansBold9pt7b;
 static const lgfx::IFont* F_BIG = &fonts::FreeSans18pt7b;
+// Page mode text, by the "Page text" setting. Seven lines of the large size or
+// eight of the small fill the screen above the progress bar.
+struct PageStyle { const lgfx::IFont* font; uint8_t lh, lines, indent; };
+static constexpr PageStyle PAGE_STYLES[] = {{&fonts::FreeSans9pt7b, 20, 8, 12}, {&fonts::FreeSans12pt7b, 23, 7, 14}};
+static_assert(PAGE_STYLES[0].lines <= PG_MAX_LINES && PAGE_STYLES[1].lines <= PG_MAX_LINES, "a page has more lines than pgLayout is given room for");
+static const char* PAGE_SIZE_NAMES[] = {"Small", "Large"};
+static const int PAGE_MX = 6, PAGE_TOP = 3;     // side margin, top of the first line
+static const int PAGE_HEAD_WORDS = 12;          // a chapter's first paragraph can be its heading if it is no longer than this
 static const int PROG_H = 3;
 static const int HEADER_H = 26;
 static const int ROW_H = 48;                    // about 6.4 mm: a fingertip can hit one row
@@ -200,7 +209,7 @@ static String listTitle;
 // What the finger is resting on, so it can be drawn pressed before it fires.
 static int pressRow = -1;      // list row
 static bool pressBack = false; // "< Back" in a list header
-static int pressBtn = 0;       // paused screen: 1 = Menu, 2 = + Bookmark
+static int pressBtn = 0;       // paused screen: 1 = Menu, 2 = + Bookmark, 3 = Page
 
 static bool playing = false;
 static uint32_t nextAt = 0, playT0 = 0, lastSave = 0, lastInput = 0;
@@ -212,6 +221,16 @@ static uint32_t sessionWords = 0;
 static String wifiReopen;
 static uint32_t lastWebEv = 0;
 static uint32_t wordDrawUs = 0;  // time to draw and send the last word shown while playing
+
+// Page mode (book.page): the paused book as ordinary pages. The place is still
+// book.pos; the page shown is the one that holds it.
+static std::vector<uint32_t> pgStarts;  // first word of each page of the section [pgA, pgB)
+static uint32_t pgA = 0, pgB = 0, pgGen = 0;
+static uint32_t pgHeadEnd = 0;          // words pgA..pgHeadEnd-1 are a chapter heading
+static int pgSize = -1;                 // text size the cache was laid out for
+static PageFont pgFont;
+static bool pgMark = true;              // the place was reached some other way than a page turn: mark the word
+static uint32_t pgInfoUntil = 0;        // chapter and page number are showing over the text
 
 static void toast(const String& m, uint32_t ms = 1400) { toastMsg = m; toastUntil = millis() + ms; dirty = true; }
 
@@ -301,6 +320,7 @@ static void startPlay() {
 static void stopPlay() {
   if (!playing) return;
   playing = false;
+  pgMark = true;  // in Page mode, show the word reading stopped on
   settings.statMs += millis() - playT0;
   saveBookState();
   saveStats();
@@ -310,6 +330,7 @@ static void stopPlay() {
 static void jumpTo(uint32_t w) {
   if (!book.loaded) return;
   book.pos = min(w, book.wordCount - 1);
+  pgMark = true;
   ramp = RAMP_WORDS;
   if (playing) nextAt = millis() + wordDelay(book.pos);
   dirty = true;
@@ -360,6 +381,85 @@ static void addBookmark() {
 }
 
 // ---------------------------------------------------------------------------
+// Page mode
+// ---------------------------------------------------------------------------
+static PageText pageText() { return {book.text, book.words, book.wordCount}; }
+static PageGeom pageGeom() {
+  const PageStyle& st = PAGE_STYLES[settings.pageSize];
+  return {(uint16_t)(SCREEN_W - 2 * PAGE_MX), st.lines, st.indent};
+}
+
+// Makes pgStarts describe the section that holds the place. Cheap when it
+// already does; otherwise it lays the section out (at most a few tens of
+// thousands of words, measured from a table of character widths).
+static void ensurePages() {
+  if (pgSize != settings.pageSize) {
+    const lgfx::IFont* f = PAGE_STYLES[settings.pageSize].font;
+    lgfx::FontMetrics m;
+    for (int c = 0; c < 96; c++) {
+      f->updateFontMetric(&m, 0x20 + c);
+      pgFont.adv[c] = (uint8_t)constrain((int)m.x_advance, 0, 255);
+    }
+    pgStarts.clear();
+  }
+  bool same = !pgStarts.empty() && pgGen == book.gen && pgSize == settings.pageSize && book.pos >= pgA && book.pos < pgB;
+  if (same) return;
+  // The chapter holding the place: from its start to the next chapter's.
+  int ci = chapterAt(book.pos);
+  uint32_t cs = ci >= 0 ? book.chapters[ci].word : 0, ce = book.wordCount;
+  for (const Chapter& c : book.chapters) if (c.word > book.pos) { ce = c.word; break; }
+  pgSection(pageText(), cs, ce, book.pos, pgA, pgB);
+  pgPaginate(pageText(), pgFont, pageGeom(), pgA, pgB, pgStarts);
+  pgGen = book.gen;
+  pgSize = settings.pageSize;
+  pgHeadEnd = pgA;
+  if (ci >= 0 && pgA == cs) {  // does the chapter open with its heading?
+    uint32_t e = pgA;
+    while (e < pgB && e - pgA < PAGE_HEAD_WORDS && !wordParaEnd(e)) e++;
+    if (e + 1 < pgB && wordParaEnd(e)) {
+      String para;
+      char w[PG_WORD_CHARS + 1];
+      for (uint32_t i = pgA; i <= e; i++) { wordText(i, w, sizeof w); para += w; para += ' '; }
+      if (pgIsHeading(para.c_str(), book.chapters[ci].title.c_str())) pgHeadEnd = e + 1;
+    }
+  }
+}
+
+static void pageTurn(int dir) {
+  ensurePages();
+  int k = pgPageOf(pgStarts, book.pos);
+  if (dir > 0) {
+    if (k + 1 < (int)pgStarts.size()) book.pos = pgStarts[k + 1];
+    else if (pgB < book.wordCount) book.pos = pgB;  // first page of the next section
+    else { toast("End of book"); return; }
+  } else {
+    if (k > 0) book.pos = pgStarts[k - 1];
+    else if (pgA > 0) {  // last page of the section before
+      book.pos = pgA - 1;
+      ensurePages();
+      book.pos = pgStarts.back();
+    } else { toast("Start of book"); return; }
+  }
+  pgMark = false;
+  pgInfoUntil = 0;
+  dirty = true;
+  // Pages turn every few seconds, so the place is written to flash no more
+  // often than while the words are running. Sleep saves it too.
+  if (millis() - lastSave > SAVE_EVERY_MS) { saveBookState(); lastSave = millis(); }
+}
+
+// Switch this book between Page mode and the one-word reader. byHand: chosen
+// from the paused screen or the menu, not by pausing.
+static void setPageView(bool on, bool byHand) {
+  if (!book.loaded) return;
+  if (book.page != on) { book.page = on; saveBookState(); }
+  pgMark = true;
+  pgInfoUntil = 0;
+  if (on && byHand) toast(settings.swapButtons ? "Hold the bottom button to read" : "Hold the top button to read", 2500);
+  dirty = true;
+}
+
+// ---------------------------------------------------------------------------
 // Drawing: reader
 // ---------------------------------------------------------------------------
 static void drawProgressBar() {
@@ -396,6 +496,10 @@ static void iconMenu(int cx, int cy, uint16_t c) {
 static void iconBookmark(int cx, int cy, uint16_t c, uint16_t bg) {  // a ribbon with a notched end
   canvas.fillRect(cx - 5, cy - 8, 11, 17, c);
   canvas.fillTriangle(cx - 5, cy + 9, cx + 5, cy + 9, cx, cy + 3, bg);
+}
+static void iconPage(int cx, int cy, uint16_t c, uint16_t bg) {  // a sheet with lines of text
+  canvas.fillRect(cx - 7, cy - 9, 15, 19, c);
+  for (int i = 0; i < 4; i++) canvas.fillRect(cx - 4, cy - 6 + i * 4, i == 3 ? 6 : 9, 2, bg);
 }
 
 // Messages take over the top strip, so they never cover what is being read
@@ -519,9 +623,11 @@ static void drawContext(int x0, int top, int x1, int bottom) {
 
 // Paused-screen buttons. The drawn boxes are smaller than the touch areas.
 static const int BM_X0 = SCREEN_W - 108, BM_X1 = SCREEN_W - 30;
+static const int PG_BTN_X = 54;  // the Page button sits beside Menu
 static int pausedBtnAt(int x, int y) {
   if (y >= BAR_H) return 0;
-  if (x < 72) return 1;
+  if (x < PG_BTN_X - 3) return 1;
+  if (x < PG_BTN_X + 56) return 3;
   if (x >= BM_X0 && x < BM_X1) return 2;
   return 0;
 }
@@ -530,6 +636,9 @@ static void drawPaused() {
   uint16_t bg = pressBtn == 1 ? C_PRESS : C_BTN;
   drawButton(2, 2, 46, 24, nullptr, bg);
   iconMenu(25, 14, C_FG);
+  bg = pressBtn == 3 ? C_PRESS : C_BTN;
+  drawButton(PG_BTN_X, 2, 46, 24, nullptr, bg);  // read as pages
+  iconPage(PG_BTN_X + 23, 14, C_FG, bg);
   const int bx = SCREEN_W - 84;  // add-bookmark button: "+" and a ribbon
   bg = pressBtn == 2 ? C_PRESS : C_BTN;
   drawButton(bx, 2, 50, 24, nullptr, bg);
@@ -539,8 +648,8 @@ static void drawPaused() {
   canvas.setFont(F_SMALL);
   canvas.setTextColor(C_DIM);
   canvas.setTextDatum(textdatum_t::middle_center);
-  int tw = bx - 8 - 54;
-  canvas.drawString(fitText(book.title, tw).c_str(), 54 + tw / 2, 14);
+  const int tx = PG_BTN_X + 52, tw = bx - 6 - tx;
+  canvas.drawString(fitText(book.title, tw).c_str(), tx + tw / 2, 14);
 
   drawContext(8, 30, SCREEN_W - 8, 126);
 
@@ -563,6 +672,60 @@ static void drawPaused() {
   }
 }
 
+// Page mode: the page that holds the place. Only the text and the progress
+// bar, unless the details are asked for with a tap.
+static void drawPage() {
+  ensurePages();
+  const PageStyle& st = PAGE_STYLES[settings.pageSize];
+  int k = pgPageOf(pgStarts, book.pos);
+  uint32_t first = pgStarts[k];
+  PageLine lines[PG_MAX_LINES];
+  int n = 0;
+  uint32_t next = pgLayout(pageText(), pgFont, pageGeom(), pgA, first, pgB, lines, &n);
+  bool mark = pgMark && book.pos != first;  // no mark needed when the place is where the page starts
+  canvas.setFont(st.font);
+  canvas.setTextDatum(textdatum_t::top_left);
+  const int space = pgFont.adv[0];
+  char w[PG_WORD_CHARS + 1];
+  for (int l = 0; l < n; l++) {
+    int x = PAGE_MX + lines[l].x, y = PAGE_TOP + l * st.lh;
+    for (uint32_t i = lines[l].first; i < lines[l].first + lines[l].n; i++) {
+      wordText(i, w, sizeof w);
+      canvas.setTextColor(mark && i == book.pos ? C_RED : (i < pgHeadEnd ? C_ACC : C_FG));
+      canvas.drawString(w, x, y);
+      x += pgWordWidth(pageText(), pgFont, i) + space;
+    }
+  }
+  // A ribbon in the corner when this page holds a bookmark.
+  auto bm = std::lower_bound(book.bookmarks.begin(), book.bookmarks.end(), first);
+  if (bm != book.bookmarks.end() && *bm < next) {
+    canvas.fillRect(SCREEN_W - 6, 0, 5, 14, C_ACC);
+    canvas.fillTriangle(SCREEN_W - 6, 14, SCREEN_W - 2, 14, SCREEN_W - 4, 10, C_BG);
+  }
+  if (!pgInfoUntil) return;
+  // Details, over the first and last lines: where this is, and the battery.
+  int ci = chapterAt(book.pos);
+  canvas.fillRect(0, 0, SCREEN_W, HEADER_H, C_BTN);
+  canvas.fillRect(0, SCREEN_H - PROG_H - HEADER_H, SCREEN_W, HEADER_H, C_BTN);
+  canvas.setFont(F_SMALL);
+  canvas.setTextColor(C_FG);
+  canvas.setTextDatum(textdatum_t::middle_left);
+  String title = ci >= 0 && book.chapters[ci].title.length() ? book.chapters[ci].title : book.title;
+  canvas.drawString(fitText(title, SCREEN_W - 50).c_str(), 6, HEADER_H / 2);
+  drawBattery(SCREEN_W - 4, 8);
+  char b[40];
+  int by = SCREEN_H - PROG_H - HEADER_H / 2;
+  snprintf(b, sizeof b, "Page %d of %d", k + 1, (int)pgStarts.size());
+  canvas.setFont(F_SMALL);
+  canvas.setTextColor(C_FG);
+  canvas.setTextDatum(textdatum_t::middle_left);
+  canvas.drawString(b, 6, by);
+  if (ci >= 0) snprintf(b, sizeof b, "Ch %d/%u   %d%%", ci + 1, (unsigned)book.chapters.size(), pctOf(book.pos, book.wordCount));
+  else snprintf(b, sizeof b, "%d%%", pctOf(book.pos, book.wordCount));
+  canvas.setTextDatum(textdatum_t::middle_right);
+  canvas.drawString(b, SCREEN_W - 6, by);
+}
+
 static void drawNoBook() {
   canvas.setTextDatum(textdatum_t::middle_center);
   canvas.setFont(F_BIG);
@@ -580,6 +743,7 @@ static void renderReader() {
   canvas.fillScreen(C_BG);
   if (!book.loaded) drawNoBook();
   else if (playing) drawPlaying();
+  else if (book.page) drawPage();
   else drawPaused();
   if (book.loaded) drawProgressBar();
   drawToast();
@@ -588,8 +752,8 @@ static void renderReader() {
 // ---------------------------------------------------------------------------
 // Lists (menus)
 // ---------------------------------------------------------------------------
-enum { M_CONT = 1, M_PREV, M_LIB, M_CHAP, M_BM, M_WIFI, M_SET, M_STATS, M_SLEEP };
-enum { S_WPM = 1, S_SIZE, S_DEVICE };
+enum { M_CONT = 1, M_PREV, M_LIB, M_CHAP, M_BM, M_WIFI, M_SET, M_STATS, M_SLEEP, M_VIEW };
+enum { S_WPM = 1, S_SIZE, S_DEVICE, S_PAUSE, S_PGSIZE };
 enum { D_BRIGHT = 1, D_SLEEP, D_FLIP, D_SWAP, D_WIFI, D_FORGET, D_ABOUT };
 enum { T_RESET = 1 };
 
@@ -629,6 +793,7 @@ static void buildList() {
       listTitle = "Menu";
       if (book.loaded) addRow("Continue reading", String(pctOf(book.pos, book.wordCount)) + "%", M_CONT, C_ACC, C_DIM, book.title);
       if (book.loaded && book.prev != NO_POS) addRow("Back to previous spot", String(pctOf(book.prev, book.wordCount)) + "%", M_PREV);
+      if (book.loaded) addRow(book.page ? "Read word by word" : "Read as pages", "", M_VIEW);
       addRow("Library", String(lib.size()) + (lib.size() == 1 ? " book" : " books"), M_LIB);
       if (book.loaded) addRow("Chapters", String(book.chapters.size()), M_CHAP);
       if (book.loaded) addRow("Bookmarks", String(book.bookmarks.size()), M_BM);
@@ -661,6 +826,8 @@ static void buildList() {
       listTitle = "Reader settings";
       addRow("Speed", String(settings.wpm) + " wpm", S_WPM, C_FG, C_DIM, "", ROW_STEPPER);
       addRow("Word size", SIZE_NAMES[settings.fontSize], S_SIZE);
+      addRow("When paused", settings.pausePage ? "Page" : "Sentence", S_PAUSE);
+      addRow("Page text", PAGE_SIZE_NAMES[settings.pageSize], S_PGSIZE);
       addRow("Device settings", "", S_DEVICE, C_FG, C_DIM, "Screen, sleep, buttons, Wi-Fi, about", ROW_CHEVRON);
       break;
     case L_DEVICE:
@@ -869,6 +1036,7 @@ static void listActivate(int idx, int x) {
           goReader();
           break;
         }
+        case M_VIEW: setPageView(!book.page, true); goReader(); break;
         case M_LIB: openList(L_LIBRARY); break;
         case M_CHAP: openList(L_CHAPTERS); break;
         case M_BM: openList(L_BOOKMARKS); break;
@@ -924,6 +1092,8 @@ static void listActivate(int idx, int x) {
           else if (x >= SCREEN_W * 2 / 3) settings.wpm = min(WPM_MAX, (int)settings.wpm + WPM_STEP);
           break;
         case S_SIZE: settings.fontSize = (settings.fontSize + 1) % 3; break;
+        case S_PAUSE: settings.pausePage = !settings.pausePage; break;
+        case S_PGSIZE: settings.pageSize = (settings.pageSize + 1) % 2; break;
         case S_DEVICE: openList(L_DEVICE); return;
       }
       saveSettings();
@@ -1032,7 +1202,10 @@ static void readerEvent(const Event& e) {
     // Touch is deliberately inert while the words are running. Only a full
     // swipe up or down (speed) gets through; pausing is the KEY button.
     switch (e.t) {
-      case EV_A_SHORT: stopPlay(); break;
+      case EV_A_SHORT:
+        if (settings.pausePage) book.page = true;  // saved by stopPlay
+        stopPlay();
+        break;
       case EV_A_LONG: addBookmark(); break;
       case EV_B_SHORT: rewindSentence(); break;
       case EV_B_LONG: stopPlay(); openList(L_MAIN, M_CONT); break;
@@ -1040,6 +1213,21 @@ static void readerEvent(const Event& e) {
       case EV_SW_UP: changeWpm(WPM_STEP); break;
       case EV_SW_DOWN: changeWpm(-WPM_STEP); break;
 #endif
+      default: break;
+    }
+    return;
+  }
+  if (book.page) {
+    // Page mode. The buttons turn pages; holding the top one goes back to
+    // one word at a time from this page. Taps never turn a page.
+    switch (e.t) {
+      case EV_A_SHORT: case EV_SW_LEFT: pageTurn(1); break;
+      case EV_B_SHORT: case EV_SW_RIGHT: pageTurn(-1); break;
+      case EV_A_LONG: startPlay(); break;
+      case EV_B_LONG:
+      case EV_HOME: openList(L_MAIN, M_CONT); break;
+      case EV_HOLD: addBookmark(); break;
+      case EV_TAP: pgInfoUntil = pgInfoUntil ? 0 : millis() + PAGE_INFO_MS; dirty = true; break;
       default: break;
     }
     return;
@@ -1057,6 +1245,7 @@ static void readerEvent(const Event& e) {
       clearPress();
       if (b == 1) openList(L_MAIN, M_CONT);
       else if (b == 2) addBookmark();
+      else if (b == 3) { setPageView(true, true); touchLock(); }
       break;
     }
     case EV_HOLD: {
@@ -1322,6 +1511,7 @@ void loop() {
 
   if (toastUntil && (int32_t)(millis() - toastUntil) > 0) { toastUntil = 0; dirty = true; }
   if (wpmUntil && (int32_t)(millis() - wpmUntil) > 0) { wpmUntil = 0; dirty = true; }
+  if (pgInfoUntil && (int32_t)(millis() - pgInfoUntil) > 0) { pgInfoUntil = 0; dirty = true; }
   uint32_t prevMv = batMv;
   readBattery();
   if (batMv != prevMv && !playing) dirty = true;
