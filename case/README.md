@@ -26,8 +26,10 @@ Moving the cover from the back to the face:
 ## Before you print
 
 1. **Caliper the battery.** The default is the 1000 mAh "803040" cell: 8 x 30 x 42 mm with a 60 to 70 mm lead and a 1.25 mm two-pin plug. Pouch cells often run a few tenths over nominal, so measure the thickness at the thickest point and the width across the tape. The bay allows 0.3 mm each side, 0.4 mm on top for swelling, and 0.4 mm at the far end. If your cell is larger, set `BATT_T`, `BATT_W` and `BATT_L` at the top of `rsvp_case.py` and rebuild (see below). The case width and thickness follow. Every millimetre of cell thickness adds a millimetre to the case, and the cell can be up to 42 mm long without making the case longer.
-2. **Glass and stack: measured.** The model uses caliper readings from the reader's own board: **7.8 mm** from the top of the glass to the back of the PCB (`GLASS_TOP_ABOVE_PCB_BACK`), and a **32.07 x 55 x 1.35 mm** glass (`GLASS_W`, `GLASS_L`, `GLASS_T`). LilyGO's models give 7.78 mm and a 1.0 mm cover glass, with the touch sensor's extra 0.4 mm drawn only inboard. Measured at the edge, the glass is 1.35 mm, and the cradle rails press on the underside of that edge, so `GLASS_T` sets their height. The bezel, button stems and USB opening key off the 7.8 mm. The pocket allows 0.15 mm a side around the glass (`FIT`). For a different board, measure these again: thickness at the very edge, beside the PCB, where the rails land.
+2. **Glass and stack: measured.** The model uses caliper readings from the reader's own board: **7.8 mm** from the top of the glass to the back of the PCB (`GLASS_TOP_ABOVE_PCB_BACK`), and a **32.07 x 55 x 1.35 mm** glass (`GLASS_W`, `GLASS_L`, `GLASS_T`). LilyGO's models give 7.78 mm and a 1.0 mm cover glass, with the touch sensor's extra 0.4 mm drawn only inboard. Measured at the edge, the glass is 1.35 mm, and the cradle rails press on the underside of that edge, so `GLASS_T` sets their height. The bezel, button stems and USB opening key off the 7.8 mm. The pocket clearance around the glass is `GLASS_FIT`, per side; step 3 sets it. For a different board, measure these again: thickness at the very edge, beside the PCB, where the rails land.
 3. **Print `rsvp_case_fitcheck.3mf` first.** It is the front 5 mm of the body: the bezel, the glass pocket and both buttons. It takes about 3 g. Press the board into it face down and check three things: the glass seats flat with no rock, the opening frames the display evenly, and each button clicks with a light press. If the buttons feel dead or need a hard push, the stack height differs from 7.8 mm. Adjust `GLASS_TOP_ABOVE_PCB_BACK` and rebuild.
+
+   First print result: the glass seats flat and the buttons work, with slight play side to side and less end to end at 0.15 mm a side. To settle the clearance, print `rsvp_case_fitcheck_ladder.3mf`: three coupons on one plate at 0.10, 0.07 and 0.04 mm a side, marked with one, two and three dimples on the back rim. Pick the tightest one the board presses into and lifts out of by hand without force, and set `GLASS_FIT` to its value. Do not go below 0.04: PETG shrinks about 0.08 mm more than the glass over its 55 mm length between room temperature and -10 C, so a zero-clearance pocket squeezes the glass in the cold. Up-and-down play off the lip is expected in a coupon; in the case the cradle's crush ribs clamp the glass against the lip.
 4. **No pin headers.** The case assumes the header holes along the long edges are empty.
 
 ## Printing (Bambu Studio, A1 mini)
@@ -84,7 +86,8 @@ This writes `print/*.3mf` (oriented for printing) and `print/*.step` (in assembl
 | `BATT_SIDE`, `BATT_SPARE` | 0.3, 0.4 | Clearance beside and above the cell |
 | `GLASS_TOP_ABOVE_PCB_BACK` | 7.80 | Measured stack height (see above) |
 | `GLASS_W`, `GLASS_T` | 32.07, 1.35 | Measured glass width and edge thickness; `GLASS_T` sets where the rails clamp |
-| `FIT` | 0.15 | Clearance around the glass |
+| `GLASS_FIT` | 0.15 | Glass to pocket wall, per side; set from the ladder coupons |
+| `FIT` | 0.15 | Lid ring to cavity wall |
 | `STEM_GAP` | 0.15 | Button stem to plunger at rest; lower for a lighter press |
 | `BTN_T` | 0.7 | Flexure thickness; thinner is lighter and less durable |
 | `COVER_FIT`, `DETENT` | 0.2, 0.2 | Cover slide clearance and snap strength |
