@@ -89,7 +89,10 @@ BAY_GAP = 0.3           # cradle side wall to case wall
 # ---------------------------------------------------------------------------
 # Case design parameters
 # ---------------------------------------------------------------------------
-FIT = 0.15              # clearance around the glass
+FIT = 0.15              # printed-part to printed-part clearance (lid ring)
+GLASS_FIT = 0.15        # glass to pocket wall, per side; see GLASS_FIT_LADDER
+# Fit-check ladder: one coupon per value, marked with 1, 2, 3 dimples on its back rim.
+GLASS_FIT_LADDER = (0.10, 0.07, 0.04)
 WALL = 1.8              # side walls
 END_WALL_USB = 1.6
 END_WALL_FAR = 1.8
@@ -139,7 +142,7 @@ Z_LID_IN = Z_BAY0 + BATT_T + BATT_SPARE
 Z_BACK = Z_LID_IN + LID_T
 
 GLASS_CY = GLASS_Y0 + GLASS_L / 2
-CAV_X = GLASS_W / 2 + FIT                     # 16.15, around the glass
+CAV_X = GLASS_W / 2 + GLASS_FIT               # 16.185, around the glass
 # Above the board the cavity widens if the cell needs it (16.6 for a 30 mm cell).
 CAV_XB = max(CAV_X, BATT_W / 2 + BATT_SIDE + BAY_WALL + BAY_GAP)
 Z_WIDE = SHELF_Z - 0.4
@@ -154,7 +157,7 @@ ZC_FRONT = Z_FACE + GROOVE_FROM_FACE
 ZC_BACK = Z_BACK - GROOVE_FROM_FACE
 
 RAIL_X0 = PCB_W / 2 + 0.6                    # 13.35, clear of the PCB edge
-RAIL_X1 = CAV_X - 0.3                         # 15.85
+RAIL_X1 = CAV_X - 0.3                         # 15.885
 # Bosses sit outside the board's plan silhouette, so the board drops in past them.
 BOSSES = [(sx * (OUT_X - 3.3), y) for y in (1.3, CAV_Y1 - 0.95) for sx in (-1, 1)]
 SPIGOT = 1.0            # lid locating ring depth; it also presses the cradle rails
@@ -228,12 +231,12 @@ def make_body() -> cq.Workplane:
     if CAV_XB > CAV_X:
         body = body.cut(rrect(-CAV_XB, CAV_XB, CAV_Y0, CAV_Y1, Z_WIDE, Z_BACK + 1, INNER_R))
     # Space under the bezel at the USB end (switches, USB receptacle, stems).
-    body = body.cut(box(-CAV_X, CAV_X, CAV_Y0, GLASS_Y0 - FIT - 0.25, Z_PLATE_UNDER, Z_GLASS_BOT + 0.01))
+    body = body.cut(box(-CAV_X, CAV_X, CAV_Y0, GLASS_Y0 - GLASS_FIT - 0.25, Z_PLATE_UNDER, Z_GLASS_BOT + 0.01))
 
     # Glass pocket, stepped to follow the glass's rounded top edge.
     # (inset from glass edge, depth of the step below the glass top; the last
     # step is the 0.9 mm lip that holds the glass, 0.06 clear of it)
-    for inset, d in ((-FIT, 0.20), (0.30, 0.05), (0.90, -0.06)):
+    for inset, d in ((-GLASS_FIT, 0.20), (0.30, 0.05), (0.90, -0.06)):
         body = body.cut(glass_prism(-inset, Z_GLASS_TOP + d, Z_GLASS_BOT + 0.3))
 
     # Display opening: the whole active area, the home-key ring and the glass's
@@ -467,6 +470,29 @@ def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]
         z.writestr("3D/3dmodel.model", model)
 
 
+def body_with_glass_fit(f: float) -> cq.Workplane:
+    """make_body() with GLASS_FIT = f (and what derives from it), then restored."""
+    global GLASS_FIT, CAV_X, RAIL_X1
+    saved = GLASS_FIT, CAV_X, RAIL_X1
+    GLASS_FIT = f
+    CAV_X = GLASS_W / 2 + GLASS_FIT
+    RAIL_X1 = CAV_X - 0.3
+    try:
+        assert max(CAV_X, CAV_XB) == CAV_XB, "glass fit would widen the case"
+        return make_body()
+    finally:
+        GLASS_FIT, CAV_X, RAIL_X1 = saved
+
+
+def make_coupon(body: cq.Workplane, marks: int = 0) -> cq.Workplane:
+    """Front 5 mm of the body; `marks` dimples on the back rim say which ladder step it is."""
+    z_cut = SW_TOP_Z + 0.3
+    c = body.intersect(box(-40, 40, -10, 70, Z_FACE - 1, z_cut))
+    for k in range(marks):
+        c = c.cut(cyl(OUT_X - 0.9, 26.0 + 2.0 * k, 0.45, z_cut - 0.6, z_cut + 1))
+    return c
+
+
 def build_all():
     return {name: fn() for name, (fn, _) in PRINT.items()}
 
@@ -486,8 +512,14 @@ def main(out_dir: str):
         print(f"{name:7s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm  volume {s.Volume()/1000:5.2f} cm3")
     write_3mf(os.path.join(out_dir, "rsvp_case_all_parts.3mf"), plate)
     # Fit-check coupon: the front 5 mm of the body (bezel, glass pocket, buttons).
-    coupon = parts["body"].intersect(box(-40, 40, -10, 70, Z_FACE - 1, SW_TOP_Z + 0.3))
+    coupon = make_coupon(parts["body"])
     write_3mf(os.path.join(out_dir, "rsvp_case_fitcheck.3mf"), [("fitcheck", oriented(coupon, False), (90, 90))])
+    # Glass-fit ladder: the same coupon at each GLASS_FIT_LADDER value, one plate.
+    ladder = []
+    for i, f in enumerate(GLASS_FIT_LADDER, start=1):
+        c = make_coupon(body_with_glass_fit(f), marks=i)
+        ladder.append((f"fitcheck_{i}_glass_fit_{f:.2f}", oriented(c, False), (45 * i, 90)))
+    write_3mf(os.path.join(out_dir, "rsvp_case_fitcheck_ladder.3mf"), ladder)
     print(f"outside: {2*OUT_X:.1f} x {OUT_Y1-OUT_Y0:.1f} x {Z_BACK-Z_FACE:.1f} mm "
           f"(+{COVER_T:.1f} with the cover on)")
 
