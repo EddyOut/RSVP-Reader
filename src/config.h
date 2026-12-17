@@ -35,13 +35,14 @@
 #define ROTATION_FLIPPED 1   // "Flip screen" setting
 
 // Touch mapping (raw CST816 coordinates are portrait 170x320).
-// LilyGO's factory firmware swaps X/Y for this landscape rotation. If touches
-// land in the wrong place on your board, build with TOUCH_TRACE 1, watch the
-// serial log and adjust these.
+// LilyGO's factory firmware swaps X/Y for this landscape rotation and stops
+// there, which leaves left and right mirrored on the real board, so X is
+// inverted as well. If touches land in the wrong place on your board, build
+// with TOUCH_TRACE 1, watch the serial log and adjust these.
 #define TOUCH_RAW_W    170
 #define TOUCH_RAW_H    320
 #define TOUCH_SWAP_XY  1
-#define TOUCH_INVERT_X 0
+#define TOUCH_INVERT_X 1
 #define TOUCH_INVERT_Y 0
 #define TOUCH_TRACE    0      // 1 = print every raw touch sample and gesture to Serial
 
@@ -104,4 +105,4 @@
 
 // Release version. Bump this by hand for a release (see README, "Versions").
 // The build number and commit shown in About come from git at build time.
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.2.1"
