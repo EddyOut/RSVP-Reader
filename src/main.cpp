@@ -53,7 +53,7 @@ static constexpr PageStyle PAGE_STYLES[] = {{&fonts::FreeSans9pt7b, 20, 8, 12}, 
 static_assert(PAGE_STYLES[0].lines <= PG_MAX_LINES && PAGE_STYLES[1].lines <= PG_MAX_LINES, "a page has more lines than pgLayout is given room for");
 static const char* PAGE_SIZE_NAMES[] = {"Small", "Large"};
 static const int PAGE_MX = 6, PAGE_TOP = 3;     // side margin, top of the first line
-static const int PAGE_HEAD_WORDS = 12;          // a chapter's first paragraph this short is its heading
+static const int PAGE_HEAD_WORDS = 12;          // a chapter's first paragraph can be its heading if it is no longer than this
 static const int PROG_H = 3;
 static const int HEADER_H = 26;
 static const int ROW_H = 48;                    // about 6.4 mm: a fingertip can hit one row
@@ -413,10 +413,15 @@ static void ensurePages() {
   pgGen = book.gen;
   pgSize = settings.pageSize;
   pgHeadEnd = pgA;
-  if (ci >= 0 && pgA == cs) {
+  if (ci >= 0 && pgA == cs) {  // does the chapter open with its heading?
     uint32_t e = pgA;
     while (e < pgB && e - pgA < PAGE_HEAD_WORDS && !wordParaEnd(e)) e++;
-    if (e < pgB && wordParaEnd(e) && e + 1 < pgB) pgHeadEnd = e + 1;
+    if (e + 1 < pgB && wordParaEnd(e)) {
+      String para;
+      char w[PG_WORD_CHARS + 1];
+      for (uint32_t i = pgA; i <= e; i++) { wordText(i, w, sizeof w); para += w; para += ' '; }
+      if (pgIsHeading(para.c_str(), book.chapters[ci].title.c_str())) pgHeadEnd = e + 1;
+    }
   }
 }
 

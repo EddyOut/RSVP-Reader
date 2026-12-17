@@ -1,5 +1,6 @@
 #include "paginate.h"
 #include <algorithm>
+#include <string.h>
 
 static inline bool pgWs(char c) { return c == ' ' || c == '\n' || c == '\r' || c == '\t'; }
 
@@ -67,4 +68,32 @@ void pgPaginate(const PageText& t, const PageFont& f, const PageGeom& g, uint32_
 int pgPageOf(const std::vector<uint32_t>& starts, uint32_t w) {
   auto it = std::upper_bound(starts.begin(), starts.end(), w);
   return it == starts.begin() ? 0 : (int)(it - starts.begin()) - 1;
+}
+
+// Letters and digits only, lower case.
+static size_t pgSquash(const char* s, char* out, size_t cap) {
+  size_t n = 0;
+  for (; *s && n + 1 < cap; s++) {
+    unsigned char c = (unsigned char)*s;
+    if (c >= 'A' && c <= 'Z') c += 32;
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out[n++] = (char)c;
+  }
+  out[n] = 0;
+  return n;
+}
+
+bool pgIsHeading(const char* para, const char* title) {
+  char a[96], b[96];
+  size_t na = pgSquash(para, a, sizeof a), nb = pgSquash(title, b, sizeof b);
+  if (!na) return false;
+  if (nb) {
+    if (na == nb && !memcmp(a, b, na)) return true;
+    size_t m = na < nb ? na : nb;
+    if (na != nb && m >= 4 && !memcmp(a, b, m)) return true;  // "Chapter 1" and "Chapter 1. Loomings"
+  }
+  // Not the title: a heading all the same unless it ends like a sentence or a line of speech.
+  size_t len = strlen(para);
+  while (len && pgWs(para[len - 1])) len--;
+  unsigned char last = len ? (unsigned char)para[len - 1] : 0;
+  return (last >= 'A' && last <= 'Z') || (last >= 'a' && last <= 'z') || (last >= '0' && last <= '9');
 }

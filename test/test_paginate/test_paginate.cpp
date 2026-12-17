@@ -255,6 +255,24 @@ void test_section_end_is_clamped_to_the_book() {
   TEST_ASSERT_EQUAL(100, e);
 }
 
+void test_heading_is_the_chapter_title() {
+  TEST_ASSERT_TRUE(pgIsHeading("1. The Workshop ", "1. The Workshop"));
+  TEST_ASSERT_TRUE(pgIsHeading("CHAPTER 1. Loomings.", "Chapter 1"));          // the title begins the paragraph
+  TEST_ASSERT_TRUE(pgIsHeading("Chapter 1.", "Chapter 1. Loomings"));          // or the other way round
+  TEST_ASSERT_TRUE(pgIsHeading("II.", "II"));                                  // a short one must match in full
+  TEST_ASSERT_FALSE(pgIsHeading("I went out.", "I"));
+  TEST_ASSERT_FALSE(pgIsHeading("...", "Chapter 1"));
+}
+
+void test_heading_without_a_matching_title() {
+  TEST_ASSERT_TRUE(pgIsHeading("CHAPTER ONE ", "1. The Beginning"));
+  TEST_ASSERT_TRUE(pgIsHeading("The Dial", ""));
+  TEST_ASSERT_FALSE(pgIsHeading("Call me Ishmael. ", "Loomings"));             // a sentence
+  TEST_ASSERT_FALSE(pgIsHeading("\"No.\"", "Loomings"));                       // a line of speech
+  TEST_ASSERT_FALSE(pgIsHeading("What do you see?", ""));
+  TEST_ASSERT_FALSE(pgIsHeading("", ""));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_word_width);
@@ -274,5 +292,7 @@ int main() {
   RUN_TEST(test_a_long_chapter_is_cut_at_paragraph_starts);
   RUN_TEST(test_a_book_with_no_paragraph_breaks_is_still_cut);
   RUN_TEST(test_section_end_is_clamped_to_the_book);
+  RUN_TEST(test_heading_is_the_chapter_title);
+  RUN_TEST(test_heading_without_a_matching_title);
   return UNITY_END();
 }

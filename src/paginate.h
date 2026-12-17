@@ -44,3 +44,8 @@ void pgPaginate(const PageText& t, const PageFont& f, const PageGeom& g, uint32_
 
 // Index of the page holding word w.
 int pgPageOf(const std::vector<uint32_t>& starts, uint32_t w);
+
+// Whether a chapter's short first paragraph is its heading: it is the chapter
+// title (or one begins with the other, ignoring case, spacing and
+// punctuation), or it does not end like a sentence ("CHAPTER ONE").
+bool pgIsHeading(const char* para, const char* title);

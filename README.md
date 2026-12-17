@@ -94,8 +94,8 @@ The paused book as ordinary pages: only the text and the progress bar. It shares
 - **Settings > Page text:** Large is seven lines, about 35 words a page; Small is eight lines, about 50.
 - Taps never turn a page, on purpose: page turns are on the buttons (and on a full sideways swipe). The swipe directions are the usual e-reader ones, which is the opposite of the paused screen's "swipe left = back a sentence".
 - Reading on from a page starts at the page's first word, or at the red word if you have not turned since arriving.
-- A chapter always starts on a fresh page. A short first paragraph of a chapter is taken to be its heading and drawn in amber.
-- Not in Page mode: italics and bold (the reader stores plain text), highlights, search, and a time-left estimate.
+- A chapter always starts on a fresh page. If it opens with its heading (a short first paragraph that is the chapter's title, or does not end like a sentence), the heading is drawn in amber.
+- Not in Page mode: italics and bold (the reader stores plain text), highlights, search, and a time-left estimate. Stats count only words read one at a time.
 
 **Menus** (Menu, Library, Chapters, Bookmarks, Settings, Stats)
 
