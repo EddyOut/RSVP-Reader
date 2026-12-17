@@ -102,7 +102,15 @@ static std::string outDir;
 static int failures = 0, checks = 0;
 
 static void run(uint32_t ms) { for (uint32_t end = simMs + ms; (int32_t)(end - simMs) > 0;) loop(); }
-static void finger(int sx, int sy) { fingerKind = TOUCH_POINT; fingerRawX = sy; fingerRawY = sx; }  // default mapping: swap
+// A finger at screen (sx, sy): the raw panel coordinates that main.cpp's
+// mapTouch() turns back into that point, whatever the orientation in config.h.
+static void finger(int sx, int sy) {
+  if (TOUCH_INVERT_X) sx = SCREEN_W - 1 - sx;
+  if (TOUCH_INVERT_Y) sy = SCREEN_H - 1 - sy;
+  fingerKind = TOUCH_POINT;
+  fingerRawX = TOUCH_SWAP_XY ? sy : sx;
+  fingerRawY = TOUCH_SWAP_XY ? sx : sy;
+}
 static void homeKey() { fingerKind = TOUCH_HOME; fingerRawX = 85; fingerRawY = 360; }
 static void lift() { fingerKind = TOUCH_NONE; run(150); }
 static void settle() { run(INPUT_LOCK_MS + 100); }  // wait out the lock that follows a screen change
