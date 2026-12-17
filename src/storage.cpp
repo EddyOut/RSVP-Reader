@@ -1,7 +1,7 @@
 // Books live in LittleFS:
 //   /b/<id>.txt   clean text: words separated by spaces, paragraphs by '\n'
 //   /b/<id>.json  {"title","author","words","chapters":[[title, wordIndex], ...]}
-//   /s/<id>.json  {"pos": wordIndex, "bm": [wordIndex, ...], "prev": wordIndex}
+//   /s/<id>.json  {"pos": wordIndex, "bm": [wordIndex, ...], "prev": wordIndex, "page": true}
 // Files are written to a temporary name and renamed into place, so a power cut
 // leaves either the old file or the new one, never half of one.
 // Settings and stats live in NVS (Preferences).
@@ -101,6 +101,8 @@ void loadSettings() {
   prefs.begin("rsvp", false);
   settings.wpm = constrain(prefs.getUShort("wpm", WPM_DEFAULT), WPM_MIN, WPM_MAX);
   settings.fontSize = min<uint8_t>(prefs.getUChar("font", 1), 2);
+  settings.pageSize = min<uint8_t>(prefs.getUChar("psize", 1), 1);
+  settings.pausePage = prefs.getBool("ppage", false);
   settings.sleepIdx = min<uint8_t>(prefs.getUChar("sleep", SLEEP_IDX_DEFAULT), 5);
   // 1.0.0 forced auto-sleep to Never to hide a bug that put the reader to
   // sleep on input. The bug is fixed, so go back to the default once. Never
@@ -124,6 +126,8 @@ void loadSettings() {
 void saveSettings() {
   prefs.putUShort("wpm", settings.wpm);
   prefs.putUChar("font", settings.fontSize);
+  prefs.putUChar("psize", settings.pageSize);
+  prefs.putBool("ppage", settings.pausePage);
   prefs.putUChar("sleep", settings.sleepIdx);
   prefs.putUChar("bright", settings.brightIdx);
   prefs.putBool("flip", settings.flip);
@@ -140,15 +144,17 @@ void saveStats() {
   prefs.putUShort("wpm", settings.wpm);
 }
 
-static void readState(const String& id, uint32_t& pos, std::vector<uint32_t>* bms, uint32_t* prev = nullptr) {
+static void readState(const String& id, uint32_t& pos, std::vector<uint32_t>* bms, uint32_t* prev = nullptr, bool* page = nullptr) {
   pos = 0;
   if (prev) *prev = NO_POS;
+  if (page) *page = false;
   File f = LittleFS.open(statePath(id), "r");
   if (!f) return;
   JsonDocument doc;
   if (deserializeJson(doc, f) == DeserializationError::Ok) {
     pos = doc["pos"] | 0;
     if (prev) *prev = doc["prev"] | NO_POS;
+    if (page) *page = doc["page"] | false;
     if (bms) {
       bms->clear();
       for (JsonVariant v : doc["bm"].as<JsonArray>()) bms->push_back(v.as<uint32_t>());
@@ -269,11 +275,13 @@ bool openBook(const String& id) {
     m.close();
   }
   if (book.title.length() == 0) book.title = "Untitled";
-  readState(id, book.pos, &book.bookmarks, &book.prev);
+  readState(id, book.pos, &book.bookmarks, &book.prev, &book.page);
   if (book.pos >= count) book.pos = count - 1;
   if (book.prev >= count) book.prev = NO_POS;
   book.bookmarks.erase(std::remove_if(book.bookmarks.begin(), book.bookmarks.end(), [count](uint32_t b) { return b >= count; }), book.bookmarks.end());
   std::sort(book.bookmarks.begin(), book.bookmarks.end());
+  static uint32_t opened = 0;
+  book.gen = ++opened;
   book.loaded = true;
   if (settings.lastBook != id) { settings.lastBook = id; saveSettings(); }
   return true;
@@ -286,6 +294,7 @@ void saveBookState() {
   JsonArray a = doc["bm"].to<JsonArray>();
   for (uint32_t b : book.bookmarks) a.add(b);
   if (book.prev != NO_POS) doc["prev"] = book.prev;
+  if (book.page) doc["page"] = true;
   String tmp = statePath(book.id) + ".tmp";
   File f = LittleFS.open(tmp, "w");
   if (!f) return;

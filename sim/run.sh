@@ -13,7 +13,7 @@ B=build
 mkdir -p $B/src $B/obj
 # A private copy of the sources, so the stubs in sim/stubs are found instead
 # of the hardware headers. The simulator hooks are appended to main.cpp.
-for f in main.cpp gesture.cpp storage.cpp app.h config.h gesture.h appass.h; do cp $ROOT/src/$f $B/src/; done
+for f in main.cpp gesture.cpp storage.cpp paginate.cpp app.h config.h gesture.h appass.h paginate.h; do cp $ROOT/src/$f $B/src/; done
 cat hooks.inc >> $B/src/main.cpp
 printf '#pragma once\n#define FW_BUILD_NUM 0\n#define FW_GIT_SHA "sim"\n#define FW_GIT_DIRTY 0\n#define FW_BUILD_DATE "simulator"\n' > $B/src/build_info.h
 INC="-Istubs -I$B/src -I$LGFX -I$LIBS/ArduinoJson/src"
@@ -27,7 +27,7 @@ if [ ! -f $B/obj/lgfx.a ]; then
   for f in $LGFX/lgfx/utility/*.c $LGFX/lgfx/Fonts/efont/*.c $LGFX/lgfx/Fonts/IPA/*.c; do gcc -O1 -w -I$LGFX -c "$f" -o "$B/obj/$(basename "$f").o"; done
   ar rcs $B/obj/lgfx.a $B/obj/*.o
 fi
-g++ $FLAGS $INC sim.cpp $B/src/main.cpp $B/src/gesture.cpp $B/src/storage.cpp $B/obj/lgfx.a -o $B/sim
+g++ $FLAGS $INC sim.cpp $B/src/main.cpp $B/src/gesture.cpp $B/src/storage.cpp $B/src/paginate.cpp $B/obj/lgfx.a -o $B/sim
 rm -rf out out_empty
 ./$B/sim out
 ./$B/sim out_empty empty

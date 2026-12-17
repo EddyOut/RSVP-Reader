@@ -7,6 +7,8 @@
 struct Settings {
   uint16_t wpm = WPM_DEFAULT;
   uint8_t fontSize = 1;     // 0 small, 1 medium, 2 large
+  uint8_t pageSize = 1;     // Page mode text: 0 small, 1 large
+  bool pausePage = false;   // pausing shows the page (true) or the sentence (false)
   uint8_t sleepIdx = SLEEP_IDX_DEFAULT;  // index into SLEEP_MIN table
   uint8_t brightIdx = 3;    // index into BRIGHT table
   bool flip = false;
@@ -33,6 +35,8 @@ struct Book {
   std::vector<uint32_t> bookmarks;
   uint32_t pos = 0;
   uint32_t prev = NO_POS;      // where you were before the last chapter/bookmark jump
+  bool page = false;           // this book is being read in Page mode
+  uint32_t gen = 0;            // changes every time a book is opened
 };
 
 struct BookInfo { String id, title, author; uint32_t words = 0, pos = 0; size_t bytes = 0; };
