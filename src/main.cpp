@@ -1352,6 +1352,55 @@ static void exitWifi() {
 // ---------------------------------------------------------------------------
 // Sleep
 // ---------------------------------------------------------------------------
+// KEY (GPIO14) wakes the reader: ext0 fires while it reads LOW. If KEY is held
+// down when the reader goes to sleep (a key in a pocket, a case cover pressing
+// on it), arming that wake would bring the reader straight back up, and
+// waiting for the release would keep the screen lit for as long as it is held.
+// So after KEY_RELEASE_WAIT_MS a held KEY counts as stuck, and sleep takes two
+// stages:
+//   1. sleep with ext0 armed for HIGH, which wakes when KEY is let go;
+//   2. on that wake, before the display is powered, arm ext0 for LOW again
+//      and go straight back to sleep (stuckKeyWake, first thing in setup).
+// However long KEY stays down, the reader stays asleep with the screen off and
+// never wakes on a timer, and the next real press wakes it as usual.
+static const uint32_t SLEEP_AWAIT_RELEASE = 0x4B455955;  // marks stage 1 in RTC memory, which deep sleep keeps
+static RTC_DATA_ATTR uint32_t sleepStage = 0;
+
+// Waits until KEY has read up for `ms` without a break. False if that hasn't
+// happened within `limit` ms.
+static bool keySettlesUp(uint32_t ms, uint32_t limit) {
+  uint32_t t0 = millis(), upSince = t0;
+  while (millis() - t0 < limit) {
+    if (digitalRead(PIN_BUTTON_2) == LOW) upSince = millis();
+    else if (millis() - upSince >= ms) return true;
+    delay(5);
+  }
+  return false;
+}
+
+// Deep sleep, woken by KEY going down or, with awaitRelease, by KEY coming up.
+// ext0 is level-triggered, so a change that lands just before this still wakes.
+[[noreturn]] static void deepSleep(bool awaitRelease) {
+  rtc_gpio_pullup_en((gpio_num_t)PIN_BUTTON_2);
+  rtc_gpio_pulldown_dis((gpio_num_t)PIN_BUTTON_2);
+  sleepStage = awaitRelease ? SLEEP_AWAIT_RELEASE : 0;
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_BUTTON_2, awaitRelease ? 1 : 0);  // LOW: as LilyGO's Sleep example
+  esp_deep_sleep_start();
+}
+
+// Stage 2: woken because a stuck KEY was let go. Re-arm for a press and sleep
+// again, with the display and backlight never switched on. Returns on any
+// other start (a KEY press, reset, power on).
+static void stuckKeyWake() {
+  bool released = sleepStage == SLEEP_AWAIT_RELEASE && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
+  sleepStage = 0;
+  if (!released) return;
+  pinMode(PIN_BUTTON_2, INPUT_PULLUP);
+  // Let the release stop bouncing. KEY down again means it is still being
+  // pressed, or rattling: keep waiting for a clean release.
+  deepSleep(!keySettlesUp(50, 300));
+}
+
 static void enterSleep(const char* why) {
   stopPlay();
   if (screen == SCR_WIFI) webStop();
@@ -1370,16 +1419,13 @@ static void enterSleep(const char* why) {
   canvas.drawString(settings.swapButtons ? "Press the bottom button to wake" : "Press the top button to wake", SCREEN_W / 2, 100);
   canvas.pushSprite(0, 0);
   delay(why ? 2500 : 1200);
-  while (digitalRead(PIN_BUTTON_2) == LOW) delay(10);  // don't wake straight away
-  delay(50);                                           // let the release stop bouncing
+  // Wait for KEY to be let go so the wake doesn't fire at once, but not for ever.
+  bool stuck = !keySettlesUp(50, KEY_RELEASE_WAIT_MS);
   touchSleep();
   tft.setBrightness(0);
   tft.sleep();
   digitalWrite(PIN_POWER_ON, LOW);
-  rtc_gpio_pullup_en((gpio_num_t)PIN_BUTTON_2);
-  rtc_gpio_pulldown_dis((gpio_num_t)PIN_BUTTON_2);
-  esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_BUTTON_2, 0);  // same wake source as LilyGO's Sleep example
-  esp_deep_sleep_start();
+  deepSleep(stuck);
 }
 
 // ---------------------------------------------------------------------------
@@ -1415,6 +1461,7 @@ static void lcdExtraInit() {
 }
 
 void setup() {
+  stuckKeyWake();  // before anything is powered: may go straight back to sleep
   pinMode(PIN_POWER_ON, OUTPUT);
   digitalWrite(PIN_POWER_ON, HIGH);
   Serial.begin(115200);

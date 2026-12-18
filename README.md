@@ -134,6 +134,7 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 - **Wi-Fi and CPU speed:** the Wi-Fi radio is off except on the Wi-Fi upload screen. The reading screen runs the processor at a third of its full speed (`CPU_MHZ_READING` in `src/config.h`); menus, opening a book and Wi-Fi run at full speed. About shows the reading speed in use and how long one word takes to draw.
 - **Low battery:** below about 3.2 V the reader saves and sleeps on its own rather than run the cell flat, in Wi-Fi mode as well.
 - The BOOT button can't wake it, on purpose: holding BOOT during a wake could drop the chip into download mode.
+- **KEY held down at sleep** (something pressing it in a pocket, or a case button pad that sits proud): after 3 seconds the reader sleeps anyway with the screen off. While KEY stays down it stays asleep, and it does not wake on a timer. Once KEY is let go, the next press wakes it as usual.
 
 ## Versions
 
