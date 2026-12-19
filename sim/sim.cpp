@@ -47,6 +47,11 @@ static bool webUp = false, simJoinFailed = false;
 static int simPhones = 0;
 static String simWebEvent;
 struct SimSleep { std::string why; };
+struct SimHang {};
+static uint32_t simDeadline = 0;  // a test that sets this fails, instead of hanging, if the clock passes it
+static bool simLcdPower = false;  // PIN_POWER_ON
+static int simExt0Level = -1;     // level the KEY wake was last armed for
+static esp_sleep_wakeup_cause_t simWakeCause = ESP_SLEEP_WAKEUP_UNDEFINED;
 
 SerialStub Serial;
 LittleFSStub LittleFS;
@@ -57,14 +62,18 @@ uint32_t millis() { return simMs; }
 uint32_t micros() { return simMs * 1000; }
 static uint32_t simCpuMhz = 240;
 bool setCpuFrequencyMhz(uint32_t mhz) { simCpuMhz = mhz; return true; }
-void delay(uint32_t ms) { simMs += ms; }
+void delay(uint32_t ms) {
+  simMs += ms;
+  if (simDeadline && (int32_t)(simMs - simDeadline) > 0) { simDeadline = 0; throw SimHang{}; }
+}
 void pinMode(int, int) {}
-void digitalWrite(int, int) {}
+void digitalWrite(int pin, int v) { if (pin == PIN_POWER_ON) simLcdPower = v == HIGH; }
 int digitalRead(int pin) { return (pin == PIN_BUTTON_2 && btnDown[0]) || (pin == PIN_BUTTON_1 && btnDown[1]) ? LOW : HIGH; }
 void analogReadResolution(int) {}
 void analogSetPinAttenuation(int, int) {}
 uint32_t analogReadMilliVolts(int) { return simBatMv / 2; }
-void esp_sleep_enable_ext0_wakeup(gpio_num_t, int) {}
+void esp_sleep_enable_ext0_wakeup(gpio_num_t, int level) { simExt0Level = level; }
+esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return simWakeCause; }
 void esp_deep_sleep_start() { throw SimSleep{}; }
 size_t LittleFSStub::usedBytes() { return 3 * 1048576 + 400000; }
 
@@ -628,6 +637,7 @@ int main(int argc, char** argv) {
     bool slept = false;
     try { run(70000); } catch (SimSleep&) { slept = true; }
     check(slept, "sleeps after one idle minute");
+    check(simExt0Level == 0 && !simLcdPower && tft.brightness == 0, "sleeps with the screen off, armed to wake on a KEY press");
     shot("36_sleeping", false);
     settings.sleepIdx = 5;
     simBatMv = 3100;
@@ -636,8 +646,57 @@ int main(int argc, char** argv) {
     try { run(60000); } catch (SimSleep&) { slept = true; }
     check(slept && millis() - t0 >= 20000, "low battery sleeps, after %u s of low readings", (millis() - t0) / 1000);
     shot("37_battery_low", false);
+    simBatMv = 3900;
+    for (int i = 0; i < 20; i++) { try { run(1000); } catch (SimSleep&) {} }
+
+    // Something in a pocket holding KEY down. The firmware used to wait for
+    // the release with no limit, so the "Sleeping" screen stayed lit for as
+    // long as KEY was held. Arming the usual wake (KEY low) instead would
+    // wake the reader straight back up.
+    printf("Sleep with KEY held down\n");
+    toMenu();
+    tap(160, 12);  // an input, so the idle minute starts now
+    settings.sleepIdx = 0;  // 1 minute
+    simExt0Level = -1;
+    btnDown[A] = true;
+    t0 = millis();
+    simDeadline = t0 + 10 * 60000;
+    bool hung = false;
+    slept = false;
+    try { run(5 * 60000); } catch (SimSleep&) { slept = true; } catch (SimHang&) { hung = true; }
+    simDeadline = 0;
+    settings.sleepIdx = 5;
+    check(slept && !hung, "auto-sleep still happens with KEY held%s", hung ? " (hung waiting for the release)" : "");
+    check(slept && millis() - t0 > 60000 && millis() - t0 < 66000, "the Sleeping screen stays up only a few seconds (asleep %u s after KEY went down)", (millis() - t0) / 1000);
+    check(slept && !simLcdPower && tft.brightness == 0, "asleep with the screen off");
+    check(slept && simExt0Level == 1, "the wake is armed for KEY being let go, not for KEY low");
+    // Each wake below starts the firmware again from setup(), as the chip does.
+    simWakeCause = ESP_SLEEP_WAKEUP_EXT0;
+    bool slept2 = false;  // the release wake, but KEY reads down again (bounce, or still being pressed)
+    try { setup(); } catch (SimSleep&) { slept2 = true; }
+    check(slept2 && simExt0Level == 1 && !simLcdPower, "KEY down again at the release wake: back to sleep, still waiting for the release, display left off");
+    btnDown[A] = false;
+    slept2 = false;
+    try { setup(); } catch (SimSleep&) { slept2 = true; }
+    check(slept2 && simExt0Level == 0 && !simLcdPower, "KEY let go: back to sleep at once, display left off, armed for the next press");
+    btnDown[A] = true;  // a real press
+    slept2 = false;
+    try { setup(); } catch (SimSleep&) { slept2 = true; }
+    check(!slept2 && simLcdPower && tft.brightness > 0, "the next KEY press wakes the reader");
+    settle();
+    std::string sel0 = simSelLabel();
+    run(300);
+    btnDown[A] = false;
+    run(150);
+    settle();
+    check(onList("Menu") && sel0 == simSelLabel(), "the wake press itself is ignored");
+    press(A);
+    check(simScreen() == READER, "a press after waking works (opens \"%s\")", sel0.c_str());
+    simWakeCause = ESP_SLEEP_WAKEUP_UNDEFINED;
   } catch (SimSleep&) {
     check(false, "unexpected sleep");
+  } catch (SimHang&) {
+    check(false, "hung");
   }
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

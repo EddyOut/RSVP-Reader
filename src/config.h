@@ -88,6 +88,7 @@
 #define BAT_CUTOFF_MV  3200   // sleep below this to protect the cell...
 #define BAT_CUTOFF_READS 3    // ...after this many consecutive readings (10 s apart)
 #define BAT_PRESENT_MV 2500   // readings below this mean "no battery", not "empty"
+#define KEY_RELEASE_WAIT_MS 3000  // sleep: KEY still down after this long counts as stuck (see enterSleep)
 
 // ---------------------------------------------------------------------------
 // Storage / Wi-Fi
@@ -105,4 +106,4 @@
 
 // Release version. Bump this by hand for a release (see README, "Versions").
 // The build number and commit shown in About come from git at build time.
-#define FW_VERSION "1.2.1"
+#define FW_VERSION "1.2.2"

@@ -9,7 +9,8 @@ class LGFX : public lgfx::LGFX_Sprite {
  public:
   void init() { setColorDepth(16); createSprite(SCREEN_W, SCREEN_H); }
   void setRotation(int) {}
-  void setBrightness(int) {}
+  int brightness = 255;  // the simulator checks the backlight is off in sleep
+  void setBrightness(int b) { brightness = b; }
   void sleep() {}
   void writeCommand(uint8_t) {}
   void writedata(uint8_t) {}
