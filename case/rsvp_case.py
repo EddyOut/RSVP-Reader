@@ -128,6 +128,12 @@ COVER_T = 1.2
 COVER_WALL = 1.2
 COVER_FIT = 0.2
 DETENT = 0.2            # interference of the snap bump
+# Front groove offset from the face, beyond nominal. The cover was snug stowed on the
+# back (the lid's stack-up pulls its lips against the groove flanks) but loose on the
+# front, where it had the full 0.28 mm of lip play. Moving the body's front groove away
+# from the face takes that play out: 0.28 is zero play, more is preload. Body only.
+# At 0.25 the front cover has about 0.04 mm of lift and side play left.
+FRONT_GROOVE_SHIFT = 0.25
 DETENT_Y = 3.6           # near the USB end: the lip rides the bump only for the last 3 mm
 
 # Screws: M2 x 8 countersunk, thread-forming into the bosses.
@@ -310,10 +316,11 @@ def make_body() -> cq.Workplane:
 
     # Cover grooves on both long sides, front and back, with snap bumps
     for side in (-1, 1):
-        for zc in (ZC_FRONT, ZC_BACK):
+        # (groove centre, bump centre): the front bump stays on the lip's centre line
+        for zc, zb in ((ZC_FRONT + FRONT_GROOVE_SHIFT, ZC_FRONT), (ZC_BACK, ZC_BACK)):
             body = body.cut(groove_profile(zc, OUT_X, GROOVE_DEPTH, GROOVE_HALF, OUT_Y0 - 5, OUT_Y1 + 5, side))
             xf = side * (OUT_X - GROOVE_DEPTH)
-            bump = (cq.Workplane("XY").workplane(offset=zc - 0.2)
+            bump = (cq.Workplane("XY").workplane(offset=zb - 0.2)
                     .polyline([(xf - side * 0.05, DETENT_Y - 1.6), (xf + side * (DETENT + 0.25), DETENT_Y),
                                (xf - side * 0.05, DETENT_Y + 1.6)]).close().extrude(0.4))
             body = body.union(bump)

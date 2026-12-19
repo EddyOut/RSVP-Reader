@@ -92,6 +92,7 @@ This writes `print/*.3mf` (oriented for printing) and `print/*.step` (in assembl
 | `STEM_GAP` | 0.50 | Button stem to plunger at rest in the model; confirmed flush by print. Re-check with the stem ladder on another printer |
 | `BTN_T` | 0.7 | Flexure thickness; thinner is lighter and less durable |
 | `COVER_FIT`, `DETENT` | 0.2, 0.2 | Cover slide clearance and snap strength |
+| `FRONT_GROOVE_SHIFT` | 0.25 | Front groove moved away from the face. Stowed on the back the cover was snug, but on the front it had 0.28 mm of play. 0.25 leaves about 0.04 mm; 0.28 is zero and above that is preload. The snap bump stays on the lip's centre line |
 | `RIM` | 0.8 | Bezel height above the glass |
 
 Board geometry comes from LilyGO's published STEP models (`dimensions/` in [Xinyuan-LilyGO/T-Display-S3](https://github.com/Xinyuan-LilyGO/T-Display-S3)). The parts were checked against those models in three ways:
