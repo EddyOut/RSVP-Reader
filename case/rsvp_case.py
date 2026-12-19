@@ -110,10 +110,11 @@ BTN_Y = (-0.2, 3.3)     # tongue extent along y
 BTN_X_IN = 6.2          # free end, |x|
 BTN_X_HINGE = 16.0      # root, |x|
 STEM_R = 1.0
-STEM_GAP = 0.50         # stem tip to plunger at rest in the model; best guess until the ladder says
+STEM_GAP = 0.50         # stem tip to plunger at rest in the model; confirmed by print: pads flush, light press
 # 0.15 printed with the pads standing proud: the stems rest on the plungers. Layer
 # rounding on a 4.75 mm stem and switch height tolerance eat a 0.15 gap. One coupon per
 # value, marked with 1, 2, 3 dimples on the back rim; pick the one with flush pads.
+# Re-run it on another printer or filament.
 STEM_GAP_LADDER = (0.35, 0.50, 0.65)
 STEM_Y = 2.0
 
