@@ -25,3 +25,6 @@ uint32_t simSecEnd() { ensurePages(); return pgB; }
 bool simPageMarked() { return pgMark && book.pos != simPageFirst(); }
 bool simPageInfo() { return pgInfoUntil != 0; }
 int simPageHeadWords() { ensurePages(); return (int)(pgHeadEnd - pgA); }
+// Power.
+bool simUsb() { return usbPower; }
+const char* simToast() { return toastUntil ? toastMsg.c_str() : ""; }

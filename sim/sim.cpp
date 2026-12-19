@@ -34,6 +34,8 @@ uint32_t simSecStart();
 uint32_t simSecEnd();
 bool simPageMarked();
 bool simPageInfo();
+bool simUsb();
+const char* simToast();
 int simPageHeadWords();
 
 // --- simulated hardware ------------------------------------------------------
@@ -621,6 +623,47 @@ int main(int argc, char** argv) {
     simBatMv = 3900;                               // "charged": let the next readings clear the low state
     for (int i = 0; i < 20; i++) { try { run(1000); } catch (SimSleep&) {} }
     if (simScreen() == WIFI) press(B, 800);
+
+    // The board can't tell the processor it is charging; the battery pin just
+    // reads the USB rail (about 5 V) while a cable is in.
+    printf("Charging\n");
+    toMenu();
+    run(BAT_READ_MS + 100);
+    check(!simUsb() && !*simToast(), "on battery: the level icon, no message");
+    // Runs until the next battery reading changes the USB state (one reading period at most).
+    auto untilUsb = [&](bool want) { for (int i = 0; i <= BAT_READ_MS / 100 && simUsb() != want; i++) run(100); };
+    simBatMv = 4950;
+    untilUsb(true);
+    check(simUsb() && !strcmp(simToast(), "Charging"), "a USB cable is noticed within %d s and says so (\"%s\")", BAT_READ_MS / 1000, simToast());
+    shot("80_charging_message", false);
+    run(2500);
+    check(simUsb() && !*simToast(), "the message clears and the charging icon stays");
+    shot("81_menu_charging");
+    tapRow("Continue");
+    shot("82_paused_charging");
+    tap(77, 12);                                   // Page mode, for its details bar
+    run(2600);
+    tap(160, 80);
+    shot("83_page_details_charging");
+    run(PAGE_INFO_MS + 200);
+    toMenu(); tapRow("Read word by word");
+    press(A); run(400);
+    shot("84_playing_charging", false);
+    press(A);
+    bool sleptUsb = false;
+    try { run(40000); } catch (SimSleep&) { sleptUsb = true; }
+    check(!sleptUsb && !*simToast(), "USB power is steady: no repeated messages, no low-battery sleep");
+    simBatMv = 4350;                               // a weak supply sagging towards the threshold
+    run(BAT_READ_MS + 100);
+    check(simUsb() && !*simToast(), "a sagging USB supply still counts as USB");
+    simBatMv = 4100;
+    untilUsb(false);
+    check(!simUsb() && !strcmp(simToast(), "On battery, 92%"), "unplugging shows the level again (\"%s\")", simToast());
+    shot("85_unplugged_message", false);
+    run(2500);
+    simBatMv = 3900;
+    run(BAT_READ_MS + 100);
+    check(!simUsb() && !*simToast(), "a change of level alone shows no message");
 
     printf("Sleep\n");
     toMenu();
