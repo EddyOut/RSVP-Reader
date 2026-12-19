@@ -157,12 +157,19 @@ static void pollTouch() {
 // ---------------------------------------------------------------------------
 static uint32_t batMv = 0, batT = 0;
 static uint8_t batLowReads = 0;
+// The board has no charge-status line to the processor. All it can see is the
+// battery pin, which follows the USB rail (well above a full cell) whenever a
+// cable is in. So "on USB" is known; whether the cell is still charging or
+// already full, and its level, are not, until the cable comes out.
+static bool usbPower = false;
 static void readBattery(bool force = false) {
-  if (!force && millis() - batT < 10000) return;
+  if (!force && millis() - batT < BAT_READ_MS) return;
   batT = millis();
   uint32_t s = 0;
   for (int i = 0; i < 8; i++) s += analogReadMilliVolts(PIN_BAT_VOLT);
   batMv = s / 8 * 2;  // 1/2 divider
+  if (batMv > BAT_USB_MV) usbPower = true;
+  else if (batMv < BAT_USB_MV - BAT_USB_HYST_MV) usbPower = false;  // a sagging supply near the threshold doesn't flap
   if (batMv > BAT_PRESENT_MV && batMv < BAT_CUTOFF_MV) { if (batLowReads < 255) batLowReads++; }
   else batLowReads = 0;
 }
@@ -174,20 +181,30 @@ static int batteryPct() {
     if (batMv <= mv[i]) return pc[i - 1] + (int)(batMv - mv[i - 1]) * (pc[i] - pc[i - 1]) / (mv[i] - mv[i - 1]);
   return 100;
 }
-static void drawBattery(int xr, int y) {  // xr = right edge
-  canvas.setFont(F_SMALL);
-  if (batMv > 4400) {  // USB power (no battery or charging)
-    canvas.setTextDatum(textdatum_t::top_right);
-    canvas.setTextColor(C_DIM);
-    canvas.drawString("USB", xr, y);
-    return;
-  }
+// What the battery icon shows: -1 on USB, else its fill width and colour. The
+// screen is redrawn when this changes, not on every millivolt of ADC noise.
+static int batteryLook() {
+  if (usbPower) return -1;
   int p = batteryPct();
+  return (18 * p / 100) | (p <= 20 ? 0x100 : 0);
+}
+static void boltAt(int cx, int y, uint16_t c) {  // 9 x 13, top at y
+  canvas.fillTriangle(cx + 3, y, cx - 4, y + 7, cx + 1, y + 7, c);
+  canvas.fillTriangle(cx - 3, y + 12, cx + 4, y + 5, cx - 1, y + 5, c);
+}
+static void drawBattery(int xr, int y, uint16_t bg = C_BG) {  // xr = right edge
   int x = xr - 24;
   canvas.drawRect(x, y, 22, 11, C_DIM);
   canvas.fillRect(x + 22, y + 3, 2, 5, C_DIM);
-  int w = 18 * p / 100;
-  canvas.fillRect(x + 2, y + 2, w, 7, p <= 20 ? C_RED : C_GREEN);
+  int look = batteryLook();
+  if (look < 0) {  // on USB: a bolt through the cell, and no level (it can't be read)
+    for (int dx = -1; dx <= 1; dx++)
+      for (int dy = -1; dy <= 1; dy++)
+        if (dx || dy) boltAt(x + 11 + dx, y - 1 + dy, bg);  // gap around the bolt
+    boltAt(x + 11, y - 1, C_GREEN);
+    return;
+  }
+  canvas.fillRect(x + 2, y + 2, look & 0xFF, 7, look & 0x100 ? C_RED : C_GREEN);
 }
 
 // ---------------------------------------------------------------------------
@@ -712,7 +729,7 @@ static void drawPage() {
   canvas.setTextDatum(textdatum_t::middle_left);
   String title = ci >= 0 && book.chapters[ci].title.length() ? book.chapters[ci].title : book.title;
   canvas.drawString(fitText(title, SCREEN_W - 50).c_str(), 6, HEADER_H / 2);
-  drawBattery(SCREEN_W - 4, 8);
+  drawBattery(SCREEN_W - 4, 8, C_BTN);
   char b[40];
   int by = SCREEN_H - PROG_H - HEADER_H / 2;
   snprintf(b, sizeof b, "Page %d of %d", k + 1, (int)pgStarts.size());
@@ -1559,9 +1576,16 @@ void loop() {
   if (toastUntil && (int32_t)(millis() - toastUntil) > 0) { toastUntil = 0; dirty = true; }
   if (wpmUntil && (int32_t)(millis() - wpmUntil) > 0) { wpmUntil = 0; dirty = true; }
   if (pgInfoUntil && (int32_t)(millis() - pgInfoUntil) > 0) { pgInfoUntil = 0; dirty = true; }
-  uint32_t prevMv = batMv;
+  int prevLook = batteryLook();
   readBattery();
-  if (batMv != prevMv && !playing) dirty = true;
+  if (batteryLook() != prevLook) {
+    if (!playing) dirty = true;
+    if ((prevLook < 0) != usbPower) {  // cable in or out: say so
+      char b[28];
+      snprintf(b, sizeof b, "On battery, %d%%", batteryPct());
+      toast(usbPower ? "Charging" : b, 2000);
+    }
+  }
 
   // Clock speed follows the screen. Everything slow (opening a book, starting
   // Wi-Fi) is started from a menu, so it has already run at full speed.

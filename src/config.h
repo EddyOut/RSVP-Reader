@@ -86,7 +86,10 @@
 #define CPU_MHZ_FAST    240
 #define SLEEP_IDX_DEFAULT 2   // index into the auto-sleep table: 5 minutes
 #define BAT_CUTOFF_MV  3200   // sleep below this to protect the cell...
-#define BAT_CUTOFF_READS 3    // ...after this many consecutive readings (10 s apart)
+#define BAT_READ_MS    3000   // how often the battery is read; also how soon a USB cable is noticed
+#define BAT_CUTOFF_READS 10   // ...after this many consecutive readings (30 s)
+#define BAT_USB_MV     4400   // readings above this are the USB rail, not a cell: on USB power
+#define BAT_USB_HYST_MV 100   // ...and it has to fall this far below to count as unplugged
 #define BAT_PRESENT_MV 2500   // readings below this mean "no battery", not "empty"
 #define KEY_RELEASE_WAIT_MS 3000  // sleep: KEY still down after this long counts as stuck (see enterSleep)
 
@@ -106,4 +109,4 @@
 
 // Release version. Bump this by hand for a release (see README, "Versions").
 // The build number and commit shown in About come from git at build time.
-#define FW_VERSION "1.2.2"
+#define FW_VERSION "1.2.3"

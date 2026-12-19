@@ -128,7 +128,8 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 
 ## Power
 
-- Battery level appears top-right. It shows "USB" when the board runs from USB with no battery, or while it charges.
+- Battery level appears top-right. With a USB cable in, the icon changes to a battery with a green bolt through it, and "Charging" shows for a moment when the cable goes in; pulling the cable shows "On battery" and the level. The reader notices a cable within about 3 seconds.
+- What that icon can and can't tell you: the board gives the processor no charge-status signal. The battery pin just reads the USB rail while a cable is in. So the bolt means "on USB power, and the charger is looking after the cell". The reader can't tell charging from full, can't show the level until the cable is out, and can't tell whether a battery is fitted at all. Auto-sleep still applies on USB; the cell keeps charging while the reader sleeps.
 - Your position saves every 30 seconds while reading or turning pages, whenever you pause, and before sleep. Each book keeps its own place and bookmarks.
 - **Auto-sleep:** after the idle time set in Device settings (not while playing, and not in Wi-Fi mode; in Page mode the time counts from the last page turn), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake.** The menu opens with *Continue reading* highlighted. You can also choose **Menu > Sleep now**.
 - **Wi-Fi and CPU speed:** the Wi-Fi radio is off except on the Wi-Fi upload screen. The reading screen runs the processor at a third of its full speed (`CPU_MHZ_READING` in `src/config.h`); menus, opening a book and Wi-Fi run at full speed. About shows the reading speed in use and how long one word takes to draw.
