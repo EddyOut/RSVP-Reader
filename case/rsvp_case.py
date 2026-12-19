@@ -85,6 +85,8 @@ BATT_SPARE = 0.4        # swelling allowance above the cell
 BATT_SIDE = 0.3         # clearance each side of the cell
 BAY_WALL = 1.0          # cradle side walls beside the cell
 BAY_GAP = 0.3           # cradle side wall to case wall
+STOP_T = 2.4            # far-end battery stop wall; grows away from the cell (was 0.8, broke on support removal)
+STOP_HALF_W = 13.0      # thickened part of the stop wall, |x|; clear of the boss gussets
 
 # ---------------------------------------------------------------------------
 # Case design parameters
@@ -321,7 +323,7 @@ def make_body() -> cq.Workplane:
 def make_cradle() -> cq.Workplane:
     zb = Z_GLASS_BOT
     z_top = Z_LID_IN - SPIGOT
-    y_end = BATT_Y1 + 1.2                     # far end: battery stop wall
+    y_end = BATT_Y1 + BATT_SPARE + 0.8        # far end of the rails, side walls and full-width stop wall
     parts = []
     for sx in (-1, 1):
         xa, xb = (-RAIL_X1, -RAIL_X0) if sx < 0 else (RAIL_X0, RAIL_X1)
@@ -343,6 +345,11 @@ def make_cradle() -> cq.Workplane:
     # Battery shelf, bridging the rails, and the stop wall at the far end
     c = c.union(box(-RAIL_X1, RAIL_X1, SHELF_Y0, y_end, SHELF_Z, Z_BAY0))
     c = c.union(box(-RAIL_X1, RAIL_X1, BATT_Y1 + BATT_SPARE, y_end, Z_BAY0 - 0.01, z_top))
+    # Thicken the stop wall away from the cell, between the screw bosses: their
+    # gussets sit outboard of |x| 13.2 and the cradle must drop in past them.
+    y_stop = BATT_Y1 + BATT_SPARE + STOP_T
+    assert y_stop <= CAV_Y1 - 0.6, "stop wall too thick for the cavity"
+    c = c.union(box(-STOP_HALF_W, STOP_HALF_W, y_end - 0.01, y_stop, SHELF_Z, z_top))
     # The bay for the cell and its folded lead
     c = c.cut(box(-BAY_X, BAY_X, BAY_Y0, BATT_Y1 + BATT_SPARE, Z_BAY0, z_top + 1))
     # Stop at the lead end: central, so the lead passes on either side

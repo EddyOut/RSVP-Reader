@@ -66,7 +66,7 @@ RST is behind the small hole in the side wall, near the USB end. To force downlo
 - **Pocket protection.**
   - Keys and coins: the cover leaves a 0.8 mm air gap over the glass.
   - Pocket pressure: the cover has relief pockets over the flexures, so pressure on it lands on the bezel and never presses KEY. KEY wakes the reader from deep sleep, so pocket presses would drain the battery.
-- **Battery.** The cell sits in its own bay in the cradle: a shelf 0.6 mm above the tallest component under it, walls on both long sides, a stop wall at the far end, and a centre stop at the lead end. Above it there is 0.4 mm of headroom for swelling. The lid's ring presses the cradle walls, never the cell. Above the board the case is 0.9 mm wider than the glass needs, to make room for those walls beside a 30 mm cell. The case width is computed from `BATT_W`.
+- **Battery.** The cell sits in its own bay in the cradle: a shelf 0.6 mm above the tallest component under it, walls on both long sides, a stop wall at the far end (2.4 mm thick across its middle, so it survives support removal), and a centre stop at the lead end. Above it there is 0.4 mm of headroom for swelling. The lid's ring presses the cradle walls, never the cell. Above the board the case is 0.9 mm wider than the glass needs, to make room for those walls beside a 30 mm cell. The case width is computed from `BATT_W`.
 - **Cover.** It is a separate part, not a hinged one. It runs in 45-degree dovetail grooves on both long sides, near the face and near the back. Both pairs of grooves have the same profile, so the cover fits either face. It always enters and leaves at the USB end, and it is clear of the case before it turns over. A small bump near the USB end of each groove gives the detent. The lip only rides that bump during the last few millimetres of travel, so it does not wear.
 
 ## Changing the design
@@ -84,6 +84,7 @@ This writes `print/*.3mf` (oriented for printing) and `print/*.step` (in assembl
 |---|---|---|
 | `BATT_T`, `BATT_W`, `BATT_L` | 8.0, 30.0, 42.0 | Cell size; case thickness follows `BATT_T`, width follows `BATT_W` |
 | `BATT_SIDE`, `BATT_SPARE` | 0.3, 0.4 | Clearance beside and above the cell |
+| `STOP_T` | 2.4 | Far-end stop wall thickness, grown away from the cell (centre 26 mm, clear of the screw-boss gussets) |
 | `GLASS_TOP_ABOVE_PCB_BACK` | 7.80 | Measured stack height (see above) |
 | `GLASS_W`, `GLASS_T` | 32.07, 1.35 | Measured glass width and edge thickness; `GLASS_T` sets where the rails clamp |
 | `GLASS_FIT` | 0.07 | Glass to pocket wall, per side |
