@@ -90,9 +90,8 @@ BAY_GAP = 0.3           # cradle side wall to case wall
 # Case design parameters
 # ---------------------------------------------------------------------------
 FIT = 0.15              # printed-part to printed-part clearance (lid ring)
-GLASS_FIT = 0.15        # glass to pocket wall, per side; see GLASS_FIT_LADDER
-# Fit-check ladder: one coupon per value, marked with 1, 2, 3 dimples on its back rim.
-GLASS_FIT_LADDER = (0.10, 0.07, 0.04)
+GLASS_FIT = 0.07        # glass to pocket wall, per side. The 0.10/0.07/0.04 ladder felt
+                        # the same; 0.07 keeps margin for PETG shrinking onto the glass in the cold.
 WALL = 1.8              # side walls
 END_WALL_USB = 1.6
 END_WALL_FAR = 1.8
@@ -111,7 +110,12 @@ BTN_Y = (-0.2, 3.3)     # tongue extent along y
 BTN_X_IN = 6.2          # free end, |x|
 BTN_X_HINGE = 16.0      # root, |x|
 STEM_R = 1.0
-STEM_GAP = 0.15         # stem tip to plunger at rest
+STEM_GAP = 0.50         # stem tip to plunger at rest in the model; confirmed by print: pads flush, light press
+# 0.15 printed with the pads standing proud: the stems rest on the plungers. Layer
+# rounding on a 4.75 mm stem and switch height tolerance eat a 0.15 gap. One coupon per
+# value, marked with 1, 2, 3 dimples on the back rim; pick the one with flush pads.
+# Re-run it on another printer or filament.
+STEM_GAP_LADDER = (0.35, 0.50, 0.65)
 STEM_Y = 2.0
 
 # Slide cover and its grooves
@@ -142,7 +146,7 @@ Z_LID_IN = Z_BAY0 + BATT_T + BATT_SPARE
 Z_BACK = Z_LID_IN + LID_T
 
 GLASS_CY = GLASS_Y0 + GLASS_L / 2
-CAV_X = GLASS_W / 2 + GLASS_FIT               # 16.185, around the glass
+CAV_X = GLASS_W / 2 + GLASS_FIT               # 16.105, around the glass
 # Above the board the cavity widens if the cell needs it (16.6 for a 30 mm cell).
 CAV_XB = max(CAV_X, BATT_W / 2 + BATT_SIDE + BAY_WALL + BAY_GAP)
 Z_WIDE = SHELF_Z - 0.4
@@ -157,7 +161,7 @@ ZC_FRONT = Z_FACE + GROOVE_FROM_FACE
 ZC_BACK = Z_BACK - GROOVE_FROM_FACE
 
 RAIL_X0 = PCB_W / 2 + 0.6                    # 13.35, clear of the PCB edge
-RAIL_X1 = CAV_X - 0.3                         # 15.885
+RAIL_X1 = CAV_X - 0.3                         # 15.805
 # Bosses sit outside the board's plan silhouette, so the board drops in past them.
 BOSSES = [(sx * (OUT_X - 3.3), y) for y in (1.3, CAV_Y1 - 0.95) for sx in (-1, 1)]
 SPIGOT = 1.0            # lid locating ring depth; it also presses the cradle rails
@@ -470,18 +474,15 @@ def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]
         z.writestr("3D/3dmodel.model", model)
 
 
-def body_with_glass_fit(f: float) -> cq.Workplane:
-    """make_body() with GLASS_FIT = f (and what derives from it), then restored."""
-    global GLASS_FIT, CAV_X, RAIL_X1
-    saved = GLASS_FIT, CAV_X, RAIL_X1
-    GLASS_FIT = f
-    CAV_X = GLASS_W / 2 + GLASS_FIT
-    RAIL_X1 = CAV_X - 0.3
+def body_with_stem_gap(g: float) -> cq.Workplane:
+    """make_body() with STEM_GAP = g, then restored."""
+    global STEM_GAP
+    saved = STEM_GAP
+    STEM_GAP = g
     try:
-        assert max(CAV_X, CAV_XB) == CAV_XB, "glass fit would widen the case"
         return make_body()
     finally:
-        GLASS_FIT, CAV_X, RAIL_X1 = saved
+        STEM_GAP = saved
 
 
 def make_coupon(body: cq.Workplane, marks: int = 0) -> cq.Workplane:
@@ -514,12 +515,12 @@ def main(out_dir: str):
     # Fit-check coupon: the front 5 mm of the body (bezel, glass pocket, buttons).
     coupon = make_coupon(parts["body"])
     write_3mf(os.path.join(out_dir, "rsvp_case_fitcheck.3mf"), [("fitcheck", oriented(coupon, False), (90, 90))])
-    # Glass-fit ladder: the same coupon at each GLASS_FIT_LADDER value, one plate.
+    # Stem-gap ladder: the same coupon at each STEM_GAP_LADDER value, one plate.
     ladder = []
-    for i, f in enumerate(GLASS_FIT_LADDER, start=1):
-        c = make_coupon(body_with_glass_fit(f), marks=i)
-        ladder.append((f"fitcheck_{i}_glass_fit_{f:.2f}", oriented(c, False), (45 * i, 90)))
-    write_3mf(os.path.join(out_dir, "rsvp_case_fitcheck_ladder.3mf"), ladder)
+    for i, g in enumerate(STEM_GAP_LADDER, start=1):
+        c = make_coupon(body_with_stem_gap(g), marks=i)
+        ladder.append((f"fitcheck_{i}_stem_gap_{g:.2f}", oriented(c, False), (45 * i, 90)))
+    write_3mf(os.path.join(out_dir, "rsvp_case_stem_ladder.3mf"), ladder)
     print(f"outside: {2*OUT_X:.1f} x {OUT_Y1-OUT_Y0:.1f} x {Z_BACK-Z_FACE:.1f} mm "
           f"(+{COVER_T:.1f} with the cover on)")
 
