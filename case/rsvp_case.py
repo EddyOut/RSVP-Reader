@@ -136,6 +136,17 @@ DETENT = 0.2            # interference of the snap bump
 FRONT_GROOVE_SHIFT = 0.25
 DETENT_Y = 3.6           # near the USB end: the lip rides the bump only for the last 3 mm
 
+# Cover label: a flush inlay in the cover's outer face, its own part in the 3MF so
+# Bambu Studio can print it in a second filament (black on a red cover). The cover
+# prints outer face down, so the label is in the first LABEL_DEPTH of the print
+# and needs only a couple of filament changes. Reads along the long axis with KEY
+# at the top, the way the reader is held.
+LABEL_TEXT = "RSVP READER"
+LABEL_SIZE = 7.0        # font size; about 47 x 5.3 mm for "RSVP READER"
+LABEL_DEPTH = 0.4       # two 0.2 mm layers; the cover plate is 1.2
+LABEL_FONTS = ("/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf",
+               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+
 # Screws: M2 x 8 countersunk, thread-forming into the bosses.
 BOSS_R = 1.75
 PILOT_D = 1.7
@@ -398,6 +409,20 @@ def make_lid() -> cq.Workplane:
     return lid
 
 
+def make_label() -> cq.Workplane:
+    """The label text, flush with the cover's outer face (cover in its front position)."""
+    font = next((f for f in LABEL_FONTS if os.path.exists(f)), None)
+    kw = {"fontPath": font} if font else {"font": "Sans", "kind": "bold"}
+    t = cq.Workplane("XY").text(LABEL_TEXT, LABEL_SIZE, LABEL_DEPTH, halign="center", valign="center", **kw)
+    # Text is built readable from +z. Seen from the front (-z) with KEY at the top,
+    # "right" is -y and "up" is -x: a half turn about (1, -1, 0) maps x->-y, y->-x, z->-z.
+    t = t.rotate((0, 0, 0), (1, -1, 0), 180)
+    bb = t.val().BoundingBox()
+    z_out = Z_FACE - COVER_T
+    yc = (OUT_Y0 + OUT_Y1) / 2 + 1.5          # a little toward the closed end, clear of the button reliefs
+    return t.translate((-(bb.xmin + bb.xmax) / 2, yc - (bb.ymin + bb.ymax) / 2, z_out - bb.zmin))
+
+
 def make_cover() -> cq.Workplane:
     """Built in its front (closed) position."""
     z_top = Z_FACE - COVER_T
@@ -429,6 +454,8 @@ def make_cover() -> cq.Workplane:
     for sx in (-1, 1):
         xa, xb = sorted((sx * (BTN_X_IN - 0.6), sx * (BTN_X_HINGE + 0.4)))
         shell = shell.cut(box(xa, xb, BTN_Y[0] - 0.9, BTN_Y[1] + 0.9, Z_FACE - 0.5, Z_FACE + 0.1))
+    if LABEL_TEXT:
+        shell = shell.cut(make_label())
     return shell
 
 
@@ -444,12 +471,17 @@ PRINT = {
 }
 
 
-def oriented(shape: cq.Workplane, flip: bool) -> cq.Shape:
-    s = shape.val()
-    if flip:
-        s = s.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 1, 0), 180)
+def oriented(shape: cq.Workplane, flip: bool, *also: cq.Workplane):
+    """Print pose: flipped if asked, centred, on z = 0. Shapes in `also` (such as the
+    cover label) get the same move, so they stay registered; then a list is returned."""
+    def pose(s):
+        return s.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 1, 0), 180) if flip else s
+    s = pose(shape.val())
     bb = s.BoundingBox()
-    return s.translate(cq.Vector(-(bb.xmin + bb.xmax) / 2, -(bb.ymin + bb.ymax) / 2, -bb.zmin))
+    d = cq.Vector(-(bb.xmin + bb.xmax) / 2, -(bb.ymin + bb.ymax) / 2, -bb.zmin)
+    if not also:
+        return s.translate(d)
+    return [s.translate(d)] + [pose(a.val()).translate(d) for a in also]
 
 
 def mesh(shape: cq.Shape, tol=0.01, ang=0.15):
@@ -457,16 +489,31 @@ def mesh(shape: cq.Shape, tol=0.01, ang=0.15):
     return [(v.x, v.y, v.z) for v in verts], tris
 
 
-def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]]):
-    """Plain 3MF (core spec). Bambu Studio opens it as geometry; settings come from the slicer."""
-    res, items = [], []
+def write_3mf(path: str, objects: list):
+    """Plain 3MF (core spec). Bambu Studio opens it as geometry; settings come from the slicer.
+    An object is (name, shape, (x, y)), or (name, [(part name, shape, filament), ...], (x, y))
+    for one object made of several parts. Parts are written as one mesh plus a
+    Metadata/Slic3r_PE_model.config that marks each part's triangles and filament, the
+    PrusaSlicer convention that Bambu Studio also reads."""
+    res, items, cfg = [], [], []
     for i, (name, shp, (px, py)) in enumerate(objects, start=1):
-        v, t = mesh(shp)
-        vs = "".join(f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in v)
-        ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in t)
-        res.append(f'<object id="{i}" name="{name}" type="model"><mesh><vertices>{vs}</vertices>'
-                   f'<triangles>{ts}</triangles></mesh></object>')
+        parts = shp if isinstance(shp, list) else [(name, shp, 1)]
+        vs, ts, vols, nv, nt = [], [], [], 0, 0
+        for pname, pshape, fil in parts:
+            v, t = mesh(pshape)
+            vs += [f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in v]
+            ts += [f'<triangle v1="{a + nv}" v2="{b + nv}" v3="{c + nv}"/>' for a, b, c in t]
+            vols.append(f'<volume firstid="{nt}" lastid="{nt + len(t) - 1}">'
+                        f'<metadata type="volume" key="name" value="{pname}"/>'
+                        f'<metadata type="volume" key="volume_type" value="ModelPart"/>'
+                        f'<metadata type="volume" key="extruder" value="{fil}"/></volume>')
+            nv += len(v)
+            nt += len(t)
+        res.append(f'<object id="{i}" name="{name}" type="model"><mesh><vertices>{"".join(vs)}</vertices>'
+                   f'<triangles>{"".join(ts)}</triangles></mesh></object>')
         items.append(f'<item objectid="{i}" transform="1 0 0 0 1 0 0 0 1 {px:.3f} {py:.3f} 0"/>')
+        cfg.append(f'<object id="{i}" instances_count="1"><metadata type="object" key="name" value="{name}"/>'
+                   f'{"".join(vols)}</object>')
     model = ('<?xml version="1.0" encoding="UTF-8"?>\n'
              '<model unit="millimeter" xml:lang="en-US" '
              'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
@@ -477,6 +524,7 @@ def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]
           '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
           '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
           '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+          '<Default Extension="config" ContentType="text/xml"/>'
           '</Types>')
     rels = ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -486,6 +534,8 @@ def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]
         z.writestr("[Content_Types].xml", ct)
         z.writestr("_rels/.rels", rels)
         z.writestr("3D/3dmodel.model", model)
+        z.writestr("Metadata/Slic3r_PE_model.config",
+                   '<?xml version="1.0" encoding="UTF-8"?>\n<config>' + "".join(cfg) + '</config>')
 
 
 def body_with_stem_gap(g: float) -> cq.Workplane:
@@ -519,10 +569,17 @@ def main(out_dir: str):
     # A1 mini plate is 180 x 180; place parts around its centre.
     layout = {"body": (60, 90), "cover": (106, 90), "lid": (150, 58), "cradle": (150, 125)}
     for name, wp in parts.items():
-        s = oriented(wp, PRINT[name][1])
-        write_3mf(os.path.join(out_dir, f"rsvp_case_{name}.3mf"), [(name, s, (90, 90))])
+        if name == "cover" and LABEL_TEXT:
+            # the label inlay is its own part, on filament 2 (black on a red cover)
+            s, lab = oriented(wp, PRINT[name][1], make_label())
+            obj = [("cover", s, 1), ("label", lab, 2)]
+            cq.exporters.export(make_label(), os.path.join(out_dir, "rsvp_case_cover_label.step"))
+        else:
+            s = oriented(wp, PRINT[name][1])
+            obj = s
+        write_3mf(os.path.join(out_dir, f"rsvp_case_{name}.3mf"), [(name, obj, (90, 90))])
         cq.exporters.export(wp, os.path.join(out_dir, f"rsvp_case_{name}.step"))
-        plate.append((name, s, layout[name]))
+        plate.append((name, obj, layout[name]))
         bb = s.BoundingBox()
         print(f"{name:7s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm  volume {s.Volume()/1000:5.2f} cm3")
     write_3mf(os.path.join(out_dir, "rsvp_case_all_parts.3mf"), plate)

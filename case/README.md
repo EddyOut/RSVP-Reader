@@ -39,10 +39,11 @@ Open `print/rsvp_case_all_parts.3mf` for the full set on one plate, or each part
 | Part | Faces the plate | Material | Process |
 |---|---|---|---|
 | Body | bezel face | PETG | 0.16 mm layers, 4 walls, 20% gyroid |
-| Cover | outer face | PETG | 0.20 mm, 3 walls, 20% gyroid |
+| Cover | outer face | PETG, two colours | 0.20 mm, 3 walls, 20% gyroid; label inlay on filament 2 |
 | Cradle | wall tops | PLA | 0.20 mm, 3 walls, 25%; the shelf bridges 31 mm |
 | Lid | outer face | PETG or PLA | 0.20 mm, 3 walls, 20% |
 
+- **Cover label.** "RSVP READER" is a flush inlay, 0.4 mm deep, in the cover's outer face. In `rsvp_case_cover.3mf` it is a separate part on filament 2, so with the AMS lite the cover prints red and the label black. The cover prints outer face down, so the label is only the first two layers and needs few filament changes. Flush lettering won't wear off in a pocket the way raised text would. If Bambu Studio opens the cover as a single part, right-click it, choose Split > To parts, then select the letter parts and set them to black. Without the AMS, print the cover in one colour: the letters stay as a 0.4 mm engraving. Change the text with `LABEL_TEXT` and `LABEL_SIZE`, or set `LABEL_TEXT = ""` for none.
 - Use the **textured PEI plate**. The bezel prints face down, so the plate's texture becomes the front finish. The button marks are engraved into that face: a dot on KEY, a ring on BOOT.
 - **Print the body in PETG.** Each button is a 0.7 mm cantilever cut into the bezel. In PETG the root stress per press is about 17 MPa. In PLA it is about 30 MPa, close to its fatigue limit, so the flexures would eventually crack at the root. PETG also takes pocket knocks and a hot car better.
 - **Print the cradle in PLA.** Its shelf is a 31 mm bridge, printed after the walls on either side of the cell. PLA spans that cleanly, and PETG tends to sag. A sag faces the cell, so lay a straightedge across the shelf. A droop of more than 0.3 mm eats the swelling allowance.
@@ -92,6 +93,7 @@ This writes `print/*.3mf` (oriented for printing) and `print/*.step` (in assembl
 | `STEM_GAP` | 0.50 | Button stem to plunger at rest in the model; confirmed flush by print. Re-check with the stem ladder on another printer |
 | `BTN_T` | 0.7 | Flexure thickness; thinner is lighter and less durable |
 | `COVER_FIT`, `DETENT` | 0.2, 0.2 | Cover slide clearance and snap strength |
+| `LABEL_TEXT`, `LABEL_SIZE`, `LABEL_DEPTH` | "RSVP READER", 7.0, 0.4 | Cover label inlay (about 47 x 5.3 mm), printed as its own part |
 | `FRONT_GROOVE_SHIFT` | 0.25 | Front groove moved away from the face. Stowed on the back the cover was snug, but on the front it had 0.28 mm of play. 0.25 leaves about 0.04 mm; 0.28 is zero and above that is preload. The snap bump stays on the lip's centre line |
 | `RIM` | 0.8 | Bezel height above the glass |
 
