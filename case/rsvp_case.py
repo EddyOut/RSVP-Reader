@@ -142,10 +142,13 @@ DETENT_Y = 3.6           # near the USB end: the lip rides the bump only for the
 # and needs only a couple of filament changes. Reads along the long axis with KEY
 # at the top, the way the reader is held.
 LABEL_TEXT = "RSVP READER"
-LABEL_SIZE = 7.0        # font size; about 47 x 5.3 mm for "RSVP READER"
+LABEL_SIZE = 7.5        # font size; about 52 x 5.7 mm for "RSVP READER" in Inter Display Black
 LABEL_DEPTH = 0.4       # two 0.2 mm layers; the cover plate is 1.2
-LABEL_FONTS = ("/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf",
+# Black weight: strokes about 1.2 mm, three 0.42 mm lines. Bold's 0.85 mm curves
+# printed with gaps; the S came out red.
+LABEL_FONTS = ("/usr/share/fonts/opentype/inter/InterDisplay-Black.otf",
                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+LABEL_DEFLECTION = 0.01  # glyph curves become polygons this close to the true outline
 
 # Screws: M2 x 8 countersunk, thread-forming into the bosses.
 BOSS_R = 1.75
@@ -413,7 +416,30 @@ def make_label() -> cq.Workplane:
     """The label text, flush with the cover's outer face (cover in its front position)."""
     font = next((f for f in LABEL_FONTS if os.path.exists(f)), None)
     kw = {"fontPath": font} if font else {"font": "Sans", "kind": "bold"}
-    t = cq.Workplane("XY").text(LABEL_TEXT, LABEL_SIZE, LABEL_DEPTH, halign="center", valign="center", **kw)
+    glyphs = cq.Workplane("XY").text(LABEL_TEXT, LABEL_SIZE, LABEL_DEPTH, halign="center", valign="center", **kw)
+    # Rebuild each glyph from polygons: flat-sided walls slice predictably, and the
+    # cover's recess (cut with this same solid) gets identical edges.
+    from OCP.BRepAdaptor import BRepAdaptor_CompCurve
+    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+
+    def polygon(wire):
+        c = BRepAdaptor_CompCurve(wire.wrapped)
+        d = GCPnts_QuasiUniformDeflection(c, LABEL_DEFLECTION)
+        pts = []
+        for i in range(1, d.NbPoints() + 1):
+            q = c.Value(d.Parameter(i))
+            v = cq.Vector(q.X(), q.Y(), 0)
+            if not pts or (v - pts[-1]).Length > 1e-4:
+                pts.append(v)
+        if (pts[0] - pts[-1]).Length <= 1e-4:
+            pts.pop()
+        return cq.Wire.makePolygon(pts, close=True)
+
+    solids = []
+    for f in glyphs.faces("<Z").vals():
+        face = cq.Face.makeFromWires(polygon(f.outerWire()), [polygon(w) for w in f.innerWires()])
+        solids.append(cq.Solid.extrudeLinear(face, cq.Vector(0, 0, LABEL_DEPTH)))
+    t = cq.Workplane("XY").newObject([cq.Compound.makeCompound(solids)])
     # Text is built readable from +z. Seen from the front (-z) with KEY at the top,
     # "right" is -y and "up" is -x: a half turn about (1, -1, 0) maps x->-y, y->-x, z->-z.
     t = t.rotate((0, 0, 0), (1, -1, 0), 180)
