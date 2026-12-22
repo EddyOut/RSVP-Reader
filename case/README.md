@@ -17,7 +17,7 @@ Moving the cover from the back to the face:
 
 | | |
 |---|---|
-| Outside | 36.8 x 64.7 x 21.7 mm (22.9 mm with the cover on), with the default 8 x 30 x 42 mm cell |
+| Outside | 36.8 x 64.7 x 21.7 mm (23.3 mm with the cover on), with the default 8 x 30 x 42 mm cell |
 | Parts | body, cradle, lid, cover; all four fit one A1 mini plate |
 | Hardware | 4 x M2 x 8 countersunk screws, a strip of thin double-sided tape |
 | Filament | about 26 g, PETG and PLA (upper bound, solid model) |
@@ -43,7 +43,7 @@ Open `print/rsvp_case_all_parts.3mf` for the full set on one plate, or each part
 | Cradle | wall tops | PLA | 0.20 mm, 3 walls, 25%; the shelf bridges 31 mm |
 | Lid | outer face | PETG or PLA | 0.20 mm, 3 walls, 20% |
 
-- **Cover label.** "RSVP READER" (Inter Display Black, strokes about 1.2 mm) is a flush inlay, 0.4 mm deep, in the cover's outer face. In `rsvp_case_cover.3mf` it is a separate part on filament 2, so with the AMS lite the cover prints red and the label black. In Bambu Studio's object list the cover shows two parts, `cover` and `label`. The label is on the face that prints against the plate, so the default view from above won't show it: tilt the view to look underneath, or check layer 1 in the sliced preview. The cover prints outer face down, so the label is only the first two layers and needs few filament changes. Flush lettering won't wear off in a pocket the way raised text would. If it ever opens as a single part, right-click it, choose Split > To parts, then select the letter parts and set them to black. Without the AMS, print the cover in one colour: the letters stay as a 0.4 mm engraving. Change the text with `LABEL_TEXT` and `LABEL_SIZE`, or set `LABEL_TEXT = ""` for none.
+- **Cover label.** "RSVP READER" (Inter Display Black, strokes about 1.2 mm) is a flush inlay, 0.4 mm deep, in the cover's outer face. In `rsvp_case_cover.3mf` it is a separate part on filament 2, so with the AMS lite the cover prints red and the label black. In Bambu Studio's object list the cover shows two parts, `cover` and `label`. The label is on the face that prints against the plate, so the default view from above won't show it: tilt the view to look underneath, or check layer 1 in the sliced preview. The cover prints outer face down, so the label is only the first two layers and needs few filament changes. Flush lettering won't wear off in a pocket the way raised text would. If it ever opens as a single part, right-click it, choose Split > To parts, then select the letter parts and set them to black. Without the AMS, print the cover in one colour: the letters stay as a 0.4 mm engraving. Before printing, drag the layer slider to layer 1 and check that every letter is solid black. The first two label prints came out with the S red: the exporter wrote each mesh face with its own vertices, and the slicer couldn't close the S outline. Meshes are now welded, and a PrusaSlicer test fills the S on layer 1 like every other letter (94 percent against 2 to 8 percent before). Change the text with `LABEL_TEXT` and `LABEL_SIZE`, or set `LABEL_TEXT = ""` for none.
 - Use the **textured PEI plate**. The bezel prints face down, so the plate's texture becomes the front finish. The button marks are engraved into that face: a dot on KEY, a ring on BOOT.
 - **Print the body in PETG.** Each button is a 0.7 mm cantilever cut into the bezel. In PETG the root stress per press is about 17 MPa. In PLA it is about 30 MPa, close to its fatigue limit, so the flexures would eventually crack at the root. PETG also takes pocket knocks and a hot car better.
 - **Print the cradle in PLA.** Its shelf is a 31 mm bridge, printed after the walls on either side of the cell. PLA spans that cleanly, and PETG tends to sag. A sag faces the cell, so lay a straightedge across the shelf. A droop of more than 0.3 mm eats the swelling allowance.
@@ -68,7 +68,7 @@ RST is behind the small hole in the side wall, near the USB end. To force downlo
   - Keys and coins: the cover leaves a 0.8 mm air gap over the glass.
   - Pocket pressure: the cover has relief pockets over the flexures, so pressure on it lands on the bezel and never presses KEY. KEY wakes the reader from deep sleep, so pocket presses would drain the battery.
 - **Battery.** The cell sits in its own bay in the cradle: a shelf 0.6 mm above the tallest component under it, walls on both long sides, a stop wall at the far end (2.4 mm thick across its middle, so it survives support removal), and a centre stop at the lead end. Above it there is 0.4 mm of headroom for swelling. The lid's ring presses the cradle walls, never the cell. Above the board the case is 0.9 mm wider than the glass needs, to make room for those walls beside a 30 mm cell. The case width is computed from `BATT_W`.
-- **Cover.** It is a separate part, not a hinged one. It runs in 45-degree dovetail grooves on both long sides, near the face and near the back. Both pairs of grooves have the same profile, so the cover fits either face. It always enters and leaves at the USB end, and it is clear of the case before it turns over. A small bump near the USB end of each groove gives the detent. The lip only rides that bump during the last few millimetres of travel, so it does not wear.
+- **Cover.** It is a separate part, not a hinged one. It runs in 45-degree dovetail grooves on both long sides, near the face and near the back. Both pairs of grooves have the same profile, so the cover fits either face. It always enters and leaves at the USB end, and it is clear of the case before it turns over. The plate is 1.6 mm, with a 1.0 mm round on the outer face edge and 0.5 mm rounds on the rim and the open end. Its walls run straight to the open end, so the wall ends are a full 1.2 mm, not a knife edge. A small bump near the USB end of each groove gives the detent. The lip only rides that bump during the last few millimetres of travel, so it does not wear.
 
 ## Changing the design
 
@@ -93,6 +93,7 @@ This writes `print/*.3mf` (oriented for printing) and `print/*.step` (in assembl
 | `STEM_GAP` | 0.50 | Button stem to plunger at rest in the model; confirmed flush by print. Re-check with the stem ladder on another printer |
 | `BTN_T` | 0.7 | Flexure thickness; thinner is lighter and less durable |
 | `COVER_FIT`, `DETENT` | 0.2, 0.2 | Cover slide clearance and snap strength |
+| `COVER_T`, `COVER_EDGE_R`, `COVER_RIM_R` | 1.6, 1.0, 0.5 | Cover plate thickness (grows outward, fit unchanged) and edge rounds |
 | `LABEL_TEXT`, `LABEL_SIZE`, `LABEL_DEPTH` | "RSVP READER", 7.5, 0.4 | Cover label inlay (about 52 x 5.6 mm), printed as its own part |
 | `FRONT_GROOVE_SHIFT` | 0.25 | Front groove moved away from the face. Stowed on the back the cover was snug, but on the front it had 0.28 mm of play. 0.25 leaves about 0.04 mm; 0.28 is zero and above that is preload. The snap bump stays on the lip's centre line |
 | `RIM` | 0.8 | Bezel height above the glass |

@@ -124,8 +124,10 @@ STEM_Y = 2.0
 GROOVE_FROM_FACE = 2.7  # groove centre below the front face / above the back face
 GROOVE_HALF = 1.0       # half-height at the wall surface
 GROOVE_DEPTH = 0.8      # 45 degree flanks, so 0.2 half-height at the bottom
-COVER_T = 1.2
+COVER_T = 1.6            # plate; 1.2 behind the 0.4 label. Grows outward only, fit unchanged
 COVER_WALL = 1.2
+COVER_EDGE_R = 1.0       # round on the outer face perimeter (the plate side; prints on the bed)
+COVER_RIM_R = 0.5        # round on the outer rim edge and the open end
 COVER_FIT = 0.2
 DETENT = 0.2            # interference of the snap bump
 # Front groove offset from the face, beyond nominal. The cover was snug stowed on the
@@ -454,9 +456,20 @@ def make_cover() -> cq.Workplane:
     z_top = Z_FACE - COVER_T
     z_bot = ZC_FRONT + GROOVE_HALF + 0.4
     g = COVER_FIT
-    shell = outline(g + COVER_WALL, z_top, z_bot)
+    # Square in plan at the open end: following the body's corner radius there
+    # thinned the walls to a knife edge where the end is cut off.
+    shell = outline(g + COVER_WALL, z_top, z_bot, open_usb_end=True)
+    shell = shell.faces("<Z").edges().fillet(COVER_EDGE_R)       # outer face perimeter
+    shell = shell.faces(">Z").edges().fillet(COVER_RIM_R)        # rim, outside edge
     shell = shell.cut(box(-50, 50, OUT_Y0 - 20, OUT_Y0, z_top - 1, z_bot + 1))     # open USB end
     shell = shell.cut(outline(g, Z_FACE, z_bot + 1, open_usb_end=True))
+    # Open end: round the plate's outer edge and the wall ends, both sides of the
+    # wall (the inside round is a lead-in onto the body). The plate's inner edge stays.
+    shell = shell.edges(cq.selectors.BoxSelector((-50, OUT_Y0 - 0.01, z_top - 0.01),
+                                                 (50, OUT_Y0 + 0.01, z_bot + 0.01))) \
+        .edges(cq.selectors.InverseSelector(cq.selectors.BoxSelector(
+            (-OUT_X - g + 0.01, OUT_Y0 - 1, Z_FACE - 0.01), (OUT_X + g - 0.01, OUT_Y0 + 1, z_bot + 1)))) \
+        .fillet(COVER_RIM_R)
     # Lips that ride in the body grooves, straight part of the sides only
     # The lip starts 1.2 mm ahead of its notch: that short tooth is what snaps
     # over the bump, so the bump is ridden only in the last few mm of travel.
@@ -511,8 +524,25 @@ def oriented(shape: cq.Workplane, flip: bool, *also: cq.Workplane):
 
 
 def mesh(shape: cq.Shape, tol=0.01, ang=0.15):
+    """Indexed, welded triangle mesh. CadQuery tessellates face by face with its own
+    copy of every vertex, so neighbouring faces don't share points. The 3MF spec wants
+    a manifold mesh by vertex index, and a slicer chains its contours along shared
+    edges: unwelded, the many small faces of a curved letter sliced into broken loops
+    and printed empty. Vertices on the same point are merged here."""
     verts, tris = shape.tessellate(tol, ang)
-    return [(v.x, v.y, v.z) for v in verts], tris
+    index, out_v, remap = {}, [], []
+    for v in verts:
+        key = (round(v.x, 5), round(v.y, 5), round(v.z, 5))
+        if key not in index:
+            index[key] = len(out_v)
+            out_v.append((v.x, v.y, v.z))
+        remap.append(index[key])
+    out_t = []
+    for a, b, c in tris:
+        a, b, c = remap[a], remap[b], remap[c]
+        if a != b and b != c and a != c:
+            out_t.append((a, b, c))
+    return out_v, out_t
 
 
 def write_3mf(path: str, objects: list):
