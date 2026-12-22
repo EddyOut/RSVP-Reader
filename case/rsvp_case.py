@@ -492,28 +492,38 @@ def mesh(shape: cq.Shape, tol=0.01, ang=0.15):
 def write_3mf(path: str, objects: list):
     """Plain 3MF (core spec). Bambu Studio opens it as geometry; settings come from the slicer.
     An object is (name, shape, (x, y)), or (name, [(part name, shape, filament), ...], (x, y))
-    for one object made of several parts. Parts are written as one mesh plus a
-    Metadata/Slic3r_PE_model.config that marks each part's triangles and filament, the
-    PrusaSlicer convention that Bambu Studio also reads."""
+    for one object made of several parts. A multi-part object is written as one mesh
+    object per part plus a container object whose <components> list them. Bambu Studio
+    makes each component a part, and takes each part's name and filament from
+    Metadata/model_settings.config, keyed by the part's object id."""
     res, items, cfg = [], [], []
-    for i, (name, shp, (px, py)) in enumerate(objects, start=1):
-        parts = shp if isinstance(shp, list) else [(name, shp, 1)]
-        vs, ts, vols, nv, nt = [], [], [], 0, 0
-        for pname, pshape, fil in parts:
-            v, t = mesh(pshape)
-            vs += [f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in v]
-            ts += [f'<triangle v1="{a + nv}" v2="{b + nv}" v3="{c + nv}"/>' for a, b, c in t]
-            vols.append(f'<volume firstid="{nt}" lastid="{nt + len(t) - 1}">'
-                        f'<metadata type="volume" key="name" value="{pname}"/>'
-                        f'<metadata type="volume" key="volume_type" value="ModelPart"/>'
-                        f'<metadata type="volume" key="extruder" value="{fil}"/></volume>')
-            nv += len(v)
-            nt += len(t)
-        res.append(f'<object id="{i}" name="{name}" type="model"><mesh><vertices>{"".join(vs)}</vertices>'
-                   f'<triangles>{"".join(ts)}</triangles></mesh></object>')
-        items.append(f'<item objectid="{i}" transform="1 0 0 0 1 0 0 0 1 {px:.3f} {py:.3f} 0"/>')
-        cfg.append(f'<object id="{i}" instances_count="1"><metadata type="object" key="name" value="{name}"/>'
-                   f'{"".join(vols)}</object>')
+    oid = 0
+
+    def mesh_object(name, shp):
+        nonlocal oid
+        oid += 1
+        v, t = mesh(shp)
+        vs = "".join(f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in v)
+        ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in t)
+        res.append(f'<object id="{oid}" name="{name}" type="model"><mesh><vertices>{vs}</vertices>'
+                   f'<triangles>{ts}</triangles></mesh></object>')
+        return oid
+
+    for name, shp, (px, py) in objects:
+        if isinstance(shp, list):
+            part_ids = [(mesh_object(pn, ps), pn, fil) for pn, ps, fil in shp]
+            oid += 1
+            comps = "".join(f'<component objectid="{pid}"/>' for pid, _, _ in part_ids)
+            res.append(f'<object id="{oid}" name="{name}" type="model"><components>{comps}</components></object>')
+            parts = "".join(f'<part id="{pid}" subtype="normal_part">'
+                            f'<metadata key="name" value="{pn}"/><metadata key="extruder" value="{fil}"/></part>'
+                            for pid, pn, fil in part_ids)
+            cfg.append(f'<object id="{oid}"><metadata key="name" value="{name}"/>'
+                       f'<metadata key="extruder" value="{part_ids[0][2]}"/>{parts}</object>')
+            top = oid
+        else:
+            top = mesh_object(name, shp)
+        items.append(f'<item objectid="{top}" transform="1 0 0 0 1 0 0 0 1 {px:.3f} {py:.3f} 0"/>')
     model = ('<?xml version="1.0" encoding="UTF-8"?>\n'
              '<model unit="millimeter" xml:lang="en-US" '
              'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
@@ -534,8 +544,9 @@ def write_3mf(path: str, objects: list):
         z.writestr("[Content_Types].xml", ct)
         z.writestr("_rels/.rels", rels)
         z.writestr("3D/3dmodel.model", model)
-        z.writestr("Metadata/Slic3r_PE_model.config",
-                   '<?xml version="1.0" encoding="UTF-8"?>\n<config>' + "".join(cfg) + '</config>')
+        if cfg:
+            z.writestr("Metadata/model_settings.config",
+                       '<?xml version="1.0" encoding="UTF-8"?>\n<config>' + "".join(cfg) + '</config>')
 
 
 def body_with_stem_gap(g: float) -> cq.Workplane:
