@@ -141,8 +141,8 @@ DETENT_Y = 3.6           # near the USB end: the lip rides the bump only for the
 # Cover label: a flush inlay in the cover's outer face, its own part in the 3MF so
 # Bambu Studio can print it in a second filament (black on a red cover). The cover
 # prints outer face down, so the label is in the first LABEL_DEPTH of the print
-# and needs only a couple of filament changes. Reads along the long axis with KEY
-# at the top, the way the reader is held.
+# and needs only a couple of filament changes. Reads along the long axis, the way
+# the reader is held (LABEL_USB_SIDE).
 LABEL_TEXT = "RSVP READER"
 LABEL_SIZE = 7.5        # font size; about 52 x 5.7 mm for "RSVP READER" in Inter Display Black
 LABEL_DEPTH = 0.4       # two 0.2 mm layers; the cover plate is 1.2
@@ -150,6 +150,9 @@ LABEL_DEPTH = 0.4       # two 0.2 mm layers; the cover plate is 1.2
 # printed with gaps; the S came out red.
 LABEL_FONTS = ("/usr/share/fonts/opentype/inter/InterDisplay-Black.otf",
                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+# Which side the USB end (and the buttons) is on as you read the label from the front.
+# "left": held with the buttons on the left. "right": held with KEY on top, USB at the right.
+LABEL_USB_SIDE = "left"
 LABEL_DEFLECTION = 0.01  # glyph curves become polygons this close to the true outline
 
 # Screws: M2 x 8 countersunk, thread-forming into the bosses.
@@ -442,9 +445,15 @@ def make_label() -> cq.Workplane:
         face = cq.Face.makeFromWires(polygon(f.outerWire()), [polygon(w) for w in f.innerWires()])
         solids.append(cq.Solid.extrudeLinear(face, cq.Vector(0, 0, LABEL_DEPTH)))
     t = cq.Workplane("XY").newObject([cq.Compound.makeCompound(solids)])
-    # Text is built readable from +z. Seen from the front (-z) with KEY at the top,
-    # "right" is -y and "up" is -x: a half turn about (1, -1, 0) maps x->-y, y->-x, z->-z.
+    # Text is built readable from +z. Seen from the front (-z) with KEY at the top
+    # (USB at the right), "right" is -y and "up" is -x: a half turn about (1, -1, 0)
+    # maps x->-y, y->-x, z->-z.
     t = t.rotate((0, 0, 0), (1, -1, 0), 180)
+    if LABEL_USB_SIDE == "left":
+        # Held the other way round: a half turn in the face plane, so right is +y and up is +x.
+        t = t.rotate((0, 0, 0), (0, 0, 1), 180)
+    else:
+        assert LABEL_USB_SIDE == "right", LABEL_USB_SIDE
     bb = t.val().BoundingBox()
     z_out = Z_FACE - COVER_T
     yc = (OUT_Y0 + OUT_Y1) / 2 + 1.5          # a little toward the closed end, clear of the button reliefs
