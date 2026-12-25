@@ -14,3 +14,6 @@ sim/out/
 
 # Python bytecode (case/rsvp_case.py)
 __pycache__/
+
+# quick guide: filled-in HTML with fonts inlined
+docs/quick-guide/build/

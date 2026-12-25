@@ -8,6 +8,8 @@ Hardware: LilyGO T-Display-S3 **touch** version (ESP32-S3R8, 16 MB flash, 8 MB P
 
 A 3D printed pocket case (Bambu Lab A1 mini, 3MF files) is in [`case/`](case/README.md).
 
+A one-page printed quick guide for whoever uses the reader (buttons, touch, menu, adding books, power) is in [`docs/quick-guide/`](docs/quick-guide/README.md).
+
 ## Build and flash
 
 You need PlatformIO: either the VS Code extension or PlatformIO Core (`pip install platformio`).
