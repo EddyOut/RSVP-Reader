@@ -126,18 +126,18 @@ footer { display: flex; justify-content: space-between; align-items: baseline; b
       <th>Menus</th>
     </tr></thead>
     <tbody>
-      <tr><th><span class="k play">PLAY</span> press</th><td class="c1">Pause</td><td>Start reading</td><td>Next page</td><td>Choose the lit row</td></tr>
-      <tr><th><span class="k play">PLAY</span> hold</th><td class="c1">Add a bookmark</td><td>Add a bookmark</td><td>Read on, word by word</td><td>Go back</td></tr>
-      <tr><th><span class="k">BACK</span> press</th><td class="c1">Back one sentence</td><td>Back one sentence</td><td>Previous page</td><td>Light the next row</td></tr>
-      <tr><th><span class="k">BACK</span> hold</th><td class="c1">Pause, open the menu</td><td>Open the menu</td><td>Open the menu</td><td class="no">&ndash;</td></tr>
+      <tr><th>{{PLAY}} press</th><td class="c1">Pause</td><td>Start reading</td><td>Next page</td><td>Choose the lit row</td></tr>
+      <tr><th>{{PLAY}} hold</th><td class="c1">Add a bookmark</td><td>Add a bookmark</td><td>Read on, word by word</td><td>Go back</td></tr>
+      <tr><th>{{BACK}} press</th><td class="c1">Back one sentence</td><td>Back one sentence</td><td>Previous page</td><td>Light the next row</td></tr>
+      <tr><th>{{BACK}} hold</th><td class="c1">Pause, open the menu</td><td>Open the menu</td><td>Open the menu</td><td class="no">&ndash;</td></tr>
       <tr class="gap"><th>Swipe up / down</th><td class="c1">Faster / slower</td><td>Faster / slower</td><td class="no">&ndash;</td><td>Drag to scroll</td></tr>
       <tr><th>Swipe left / right</th><td class="c1 no">&ndash;</td><td>Back / next sentence</td><td>Next / previous page</td><td>Right: go back</td></tr>
-      <tr><th>Tap</th><td class="c1 no">&ndash;</td><td>Top-row buttons</td><td>Show chapter and page</td><td>Choose a row</td></tr>
+      <tr><th>Tap</th><td class="c1 no">&ndash;</td><td>On-screen buttons</td><td>Show chapter and page</td><td>Choose a row</td></tr>
       <tr><th>Touch and hold</th><td class="c1 no">&ndash;</td><td>Add a bookmark</td><td>Bookmark this page</td><td class="no">&ndash;</td></tr>
       <tr><th>Home key</th><td class="c1 no">&ndash;</td><td>Open the menu</td><td>Open the menu</td><td>Go back</td></tr>
     </tbody>
   </table>
-  <p class="note"><b>Hold</b> means about one second. While words run, taps are ignored on purpose, so your grip never interrupts you. Paused, the top row has buttons for the menu, pages, and a bookmark.</p>
+  <p class="note"><b>Hold</b> means about one second. While words run, taps are ignored on purpose, so your grip never interrupts you. Paused, the screen shows three buttons along its top edge: menu, pages, add bookmark.</p>
 </section>
 
 <section class="cols">
@@ -155,7 +155,7 @@ footer { display: flex; justify-content: space-between; align-items: baseline; b
   </div>
   <div>
     <h2 class="sec">THE <span class="f">M</span>ENU</h2>
-    <p class="open">Hold <span class="k">BACK</span> or tap the home key to open it. Tap a row to choose it.</p>
+    <p class="open">Hold {{BACK}} or tap the home key to open it. Tap a row to choose it.</p>
     <ul class="rows">
       <li><b>Continue reading</b> your place</li>
       <li><b>Read as pages</b> switch the view</li>
@@ -174,10 +174,10 @@ footer { display: flex; justify-content: space-between; align-items: baseline; b
     <dl>
       <dt>Charge</dt><dd>with any USB-C cable. {{ICON_BOLT}} means plugged in; it does not change when full.</dd>
       <dt>Sleep</dt><dd>after 5 idle minutes, never while words run. Your place is saved.</dd>
-      <dt>Wake</dt><dd>with {{WAKE_TEXT}}</dd>
+      <dt>Wake</dt><dd>with a press of {{BOTTOM}}. The top button cannot wake it.</dd>
       <dt>Cover</dt><dd>slides off past the buttons. Turn it over and slide it onto the back to read.</dd>
-      <dt>Upside down?</dt><dd>Turn on <span class="path">Flip screen</span> in Device settings.</dd>
-      <dt>Will not wake?</dt><dd>Plug it in, then press {{WAKE_SHORT}} again.</dd>
+      <dt>Text upside down?</dt><dd>Turn the reader round so the buttons are on your left.</dd>
+      <dt>Will not wake?</dt><dd>Plug it in, then press {{BOTTOM}} again.</dd>
     </dl>
   </div>
 </section>
