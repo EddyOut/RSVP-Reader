@@ -87,7 +87,7 @@ static bool popEv(Event& e) {
 }
 
 // Buttons: btns[0] = KEY (GPIO14), btns[1] = BOOT (GPIO0).
-// Logical A = top = play/pause, B = bottom = rewind. "Swap buttons" flips them.
+// Logical A = play/pause, B = rewind. A is KEY unless "Swap buttons" is on.
 struct Btn { uint8_t pin; bool down; bool raw; uint32_t tChange; uint32_t t0; bool longDone; };
 static Btn btns[2] = {{PIN_BUTTON_2, false, false, 0, 0, false}, {PIN_BUTTON_1, false, false, 0, 0, false}};
 
@@ -248,6 +248,14 @@ static int pgSize = -1;                 // text size the cache was laid out for
 static PageFont pgFont;
 static bool pgMark = true;              // the place was reached some other way than a page turn: mark the word
 static uint32_t pgInfoUntil = 0;        // chapter and page number are showing over the text
+
+// Where the buttons are as the reader is held, for the on-screen hints. With
+// the default rotation the buttons and the USB port are on the left, and KEY
+// (GPIO14) is the lower of the two. "Flip screen" is for holding the reader
+// the other way round, which puts KEY on top. "Swap buttons" moves play/pause
+// to the other button; only KEY can wake the reader either way.
+static bool keyIsTop() { return settings.flip; }
+static bool playIsTop() { return settings.flip != settings.swapButtons; }
 
 static void toast(const String& m, uint32_t ms = 1400) { toastMsg = m; toastUntil = millis() + ms; dirty = true; }
 
@@ -472,7 +480,7 @@ static void setPageView(bool on, bool byHand) {
   if (book.page != on) { book.page = on; saveBookState(); }
   pgMark = true;
   pgInfoUntil = 0;
-  if (on && byHand) toast(settings.swapButtons ? "Hold the bottom button to read" : "Hold the top button to read", 2500);
+  if (on && byHand) toast(playIsTop() ? "Hold the top button to read" : "Hold the bottom button to read", 2500);
   dirty = true;
 }
 
@@ -835,7 +843,7 @@ static void buildList() {
       break;
     case L_BOOKMARKS:
       listTitle = "Bookmarks";
-      if (book.bookmarks.empty()) addRow("No bookmarks yet", "", 0, C_DIM, C_DIM, "Hold the top button while reading");
+      if (book.bookmarks.empty()) addRow("No bookmarks yet", "", 0, C_DIM, C_DIM, playIsTop() ? "Hold the top button while reading" : "Hold the bottom button while reading");
       for (size_t i = 0; i < book.bookmarks.size(); i++)
         addRow(bookmarkSnippet(book.bookmarks[i]), "", (int)i + 1, C_FG, C_RED, bookmarkWhere(book.bookmarks[i]), ROW_DELETE);
       break;
@@ -1235,7 +1243,7 @@ static void readerEvent(const Event& e) {
     return;
   }
   if (book.page) {
-    // Page mode. The buttons turn pages; holding the top one goes back to
+    // Page mode. The buttons turn pages; holding the play button goes back to
     // one word at a time from this page. Taps never turn a page.
     switch (e.t) {
       case EV_A_SHORT: case EV_SW_LEFT: pageTurn(1); break;
@@ -1431,9 +1439,8 @@ static void enterSleep(const char* why) {
   canvas.drawString(why ? why : "Sleeping", SCREEN_W / 2, 70);
   canvas.setFont(F_SMALL);
   canvas.setTextColor(C_DIM);
-  // Only the KEY button can wake the reader. It is the top button unless
-  // "Swap buttons" is on.
-  canvas.drawString(settings.swapButtons ? "Press the bottom button to wake" : "Press the top button to wake", SCREEN_W / 2, 100);
+  // Only the KEY button can wake the reader, whatever "Swap buttons" says.
+  canvas.drawString(keyIsTop() ? "Press the top button to wake" : "Press the bottom button to wake", SCREEN_W / 2, 100);
   canvas.pushSprite(0, 0);
   delay(why ? 2500 : 1200);
   // Wait for KEY to be let go so the wake doesn't fire at once, but not for ever.

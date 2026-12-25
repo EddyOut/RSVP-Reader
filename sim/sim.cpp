@@ -35,6 +35,8 @@ uint32_t simSecEnd();
 bool simPageMarked();
 bool simPageInfo();
 bool simUsb();
+bool simKeyIsTop();
+bool simPlayIsTop();
 const char* simToast();
 int simPageHeadWords();
 
@@ -359,7 +361,7 @@ int main(int argc, char** argv) {
     check(simCpuMhz == CPU_MHZ_FAST, "menus run at full CPU speed (%u MHz)", simCpuMhz);
     tapRow("Continue");
     press(A);
-    check(simPlaying(), "top button starts playing");
+    check(simPlaying(), "the play button starts playing");
     check(simCpuMhz == CPU_MHZ_READING, "the reading screen runs slowed down (%u MHz)", simCpuMhz);
     run(700);
     shot("12_playing");
@@ -374,7 +376,7 @@ int main(int argc, char** argv) {
     check(settings.wpm == wpm0 + WPM_STEP, "swipe up while playing raises speed");
     shot("13_playing_speed_change");
     press(A);
-    check(!simPlaying(), "top button pauses");
+    check(!simPlaying(), "the play button pauses");
     static const char* SIZE[] = {"small", "medium", "large"};
     for (int fs = 0; fs < 3; fs++) {               // each word size: a long word and an ordinary one
       settings.fontSize = fs;
@@ -451,7 +453,7 @@ int main(int argc, char** argv) {
     tapRow("Stats");
     shot("26_stats");
     press(B);
-    check(simRowTop("Reset stats") >= 26 && simRowTop("Reset stats") + ROW_PX <= 170 && simSelLabel() == std::string("Reset stats"), "bottom button skips the read-only Stats rows and lands on Reset stats");
+    check(simRowTop("Reset stats") >= 26 && simRowTop("Reset stats") + ROW_PX <= 170 && simSelLabel() == std::string("Reset stats"), "the back button skips the read-only Stats rows and lands on Reset stats");
     press(B);
     check(simRowTop("Words read") == 26, "pressing it again brings the top of Stats back");
     toMenu();
@@ -473,6 +475,20 @@ int main(int argc, char** argv) {
     tap(77, 12);                                   // Page button on the paused screen
     check(simScreen() == READER && simPage() && readFile(STATE).find("\"page\":true") != std::string::npos, "the Page button switches to Page mode and saves it");
     check(book.pos == 2210 && simPageMarked(), "the page opens at the word you were on, marked (page %d of %d)", simPageIndex() + 1, simPageCount());
+    // The reader is held with the buttons on the left, where KEY, the play
+    // button unless swapped, is the lower one. The hints used to call it "top".
+    check(!strcmp(simToast(), "Hold the bottom button to read"), "the hint names the play button where it is: \"%s\"", simToast());
+    {
+      bool f0 = settings.flip, s0 = settings.swapButtons, ok = true;
+      for (int i = 0; i < 4; i++) {
+        settings.flip = i & 1; settings.swapButtons = i & 2;
+        // KEY is on top only when the reader is turned round; play is KEY unless swapped
+        bool keyTop = settings.flip, playTop = settings.swapButtons ? !keyTop : keyTop;
+        ok = ok && simKeyIsTop() == keyTop && simPlayIsTop() == playTop;
+      }
+      settings.flip = f0; settings.swapButtons = s0;
+      check(ok, "top and bottom in the hints follow Flip screen and Swap buttons");
+    }
     shot("61_page_arrival_hint", false);
     run(2600);
     shot("62_page_marked");
@@ -480,11 +496,11 @@ int main(int argc, char** argv) {
     int pg = simPageIndex();
     uint32_t first = simPageFirst();
     press(A);
-    check(simPageIndex() == pg + 1 && book.pos == simPageFirst() && book.pos > 2210 && !simPageMarked(), "top button turns to the next page and moves the place to its first word");
+    check(simPageIndex() == pg + 1 && book.pos == simPageFirst() && book.pos > 2210 && !simPageMarked(), "the play button turns to the next page and moves the place to its first word");
     shot("63_page_next");
     uint32_t second = book.pos;
     press(B);
-    check(simPageIndex() == pg && book.pos == first, "bottom button turns back to the page before");
+    check(simPageIndex() == pg && book.pos == first, "the back button turns back to the page before");
     drag(260, 90, 60, 90);
     check(book.pos == second, "swipe left turns to the next page");
     drag(60, 90, 260, 90);
@@ -513,7 +529,7 @@ int main(int argc, char** argv) {
     check(book.pos == secEnd, "and forward again returns to the chapter's first page");
     // Back to one word at a time, and back to the page.
     btnDown[A] = true; run(LONG_PRESS_MS + 40);
-    check(simPlaying() && book.pos == secEnd, "holding the top button reads on from this page, one word at a time");
+    check(simPlaying() && book.pos == secEnd, "holding the play button reads on from this page, one word at a time");
     btnDown[A] = false; run(3000);
     check(simPlaying() && book.pos > secEnd, "letting go of the button does not pause");
     press(A);

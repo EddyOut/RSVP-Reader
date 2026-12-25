@@ -109,4 +109,4 @@
 
 // Release version. Bump this by hand for a release (see README, "Versions").
 // The build number and commit shown in About come from git at build time.
-#define FW_VERSION "1.2.3"
+#define FW_VERSION "1.2.4"
