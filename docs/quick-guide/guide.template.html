@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RSVP Reader quick guide</title>
+<style>
+{{FONT_FACES}}
+:root {
+  --ink: #1a1714; --red: #d92d20; --amber: #e09a12; --green: #3d9a4b;
+  --g1: #f3eee4; --g2: #ddd5c6; --g3: #8a8274; --g4: #575045;
+  --display: "Inter Display", "Inter", "Helvetica Neue", Arial, sans-serif;
+  --text: "Literata", "Charter", Georgia, serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+}
+@page { size: letter; margin: 0; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { margin: 0; background: #fff; }
+body { font-family: var(--text); font-size: 9pt; line-height: 1.32; color: var(--ink); }
+.page { width: 8.5in; height: 11in; padding: 0.36in 0.45in 0.32in; position: relative; overflow: hidden;
+  display: flex; flex-direction: column; gap: 0.085in; }
+p { margin: 0; }
+b, strong { font-weight: 700; }
+
+/* signature: the focus letter between two ticks */
+.f { color: var(--red); position: relative; }
+.sec { font-family: var(--display); font-weight: 900; font-size: 12.5pt; letter-spacing: 0.035em; line-height: 1;
+  margin: 0 0 0.06in; padding: 0.062in 0 0.052in 0.2in; border-top: 0.9pt solid var(--ink); border-bottom: 0.9pt solid var(--ink); }
+.sec .f::before, .sec .f::after, h1 .f::before, h1 .f::after { content: ""; position: absolute; left: 50%; width: 0.9pt; background: var(--ink); }
+.sec .f::before { top: -0.062in; height: 0.045in; }
+.sec .f::after { bottom: -0.052in; height: 0.045in; }
+
+/* header */
+header { display: grid; grid-template-columns: auto 1fr; align-items: end; column-gap: 0.28in; }
+header .eyebrow { grid-column: 1 / -1; }
+.eyebrow { font-family: var(--mono); font-weight: 700; font-size: 7.5pt; letter-spacing: 0.14em; text-transform: uppercase; color: var(--g4); }
+h1 { font-family: var(--display); font-weight: 900; font-size: 36pt; line-height: 0.92; letter-spacing: -0.012em; margin: 0.045in 0 0; padding: 0.075in 0 0.05in;
+  border-top: 1.2pt solid var(--ink); border-bottom: 1.2pt solid var(--ink); }
+h1 .f::before { top: -0.075in; height: 0.06in; width: 1.2pt; }
+h1 .f::after { bottom: -0.05in; height: 0.06in; width: 1.2pt; }
+.lede { font-size: 11pt; line-height: 1.28; padding-bottom: 0.03in; max-width: 3.6in; }
+/* button names */
+.k { font-family: var(--mono); font-weight: 700; font-size: 7.5pt; letter-spacing: 0.06em; padding: 0.01in 0.045in 0.005in; border: 0.8pt solid var(--ink); white-space: nowrap; position: relative; top: -0.3pt; }
+.k.play { background: var(--red); border-color: var(--red); color: #fff; }
+.path { font-weight: 700; white-space: nowrap; }
+.mono { font-family: var(--mono); font-weight: 700; font-size: 8.3pt; white-space: nowrap; }
+
+/* hero */
+.hero { display: grid; grid-template-columns: 4.9in 1fr; column-gap: 0.2in; }
+.hero svg { display: block; width: 4.9in; height: auto; }
+.hero svg text { font-family: var(--text); font-size: 11.3px; fill: var(--ink); }
+.hero svg .n { font-family: var(--mono); font-weight: 700; font-size: 10px; letter-spacing: 0.06em; }
+.hero svg .lead { stroke: var(--ink); stroke-width: 0.9; fill: none; }
+.how p + p { margin-top: 0.06in; }
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 0.1in; margin-top: 0.07in; }
+.shots img { display: block; width: 100%; border: 2.2pt solid var(--ink); }
+.cap { font-size: 8pt; line-height: 1.25; color: var(--g4); margin-top: 0.035in; }
+.cap b { color: var(--ink); font-family: var(--mono); font-size: 7.5pt; letter-spacing: 0.06em; }
+
+/* the controls table */
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+th, td { text-align: left; vertical-align: baseline; padding: 0.03in 0.07in 0.024in; border-bottom: 0.5pt solid var(--g2); }
+thead th { font-family: var(--mono); font-weight: 700; font-size: 7.5pt; letter-spacing: 0.1em; text-transform: uppercase; border-bottom: 0.9pt solid var(--ink); padding-top: 0; }
+thead th small { display: block; font-family: var(--text); font-weight: 400; font-size: 7.8pt; letter-spacing: 0; text-transform: none; color: var(--g4); margin-top: 0.01in; }
+tbody th { font-weight: 400; width: 1.45in; padding-left: 0; white-space: nowrap; }
+tbody tr.gap td, tbody tr.gap th { border-top: 0.9pt solid var(--ink); }
+td.c1 { background: var(--g1); }
+.no { color: var(--g3); }
+.note { font-size: 8.3pt; color: var(--g4); margin-top: 0.05in; }
+
+/* bottom columns */
+.cols { display: grid; grid-template-columns: 2.95in 2.1in 1fr; column-gap: 0.2in; flex: 1; }
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+.steps li { counter-increment: s; position: relative; padding-left: 0.25in; margin-bottom: 0.05in; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: -0.035in; font-family: var(--display); font-weight: 900; font-size: 15pt; color: var(--red); }
+.wifi { float: right; width: 1.2in; margin: 0.01in 0 0.03in 0.1in; }
+.wifi img { display: block; width: 100%; border: 2.2pt solid var(--ink); }
+.box { border-left: 2.2pt solid var(--amber); padding-left: 0.08in; margin-top: 0.07in; font-size: 8.6pt; line-height: 1.3; }
+dl { margin: 0; }
+dt { font-weight: 700; float: left; clear: left; margin-right: 0.06in; }
+dd { margin: 0 0 0.032in; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { padding: 0.02in 0 0.016in; border-bottom: 0.5pt solid var(--g2); }
+.rows b { margin-right: 0.05in; }
+.open { margin-bottom: 0.04in; }
+.ico { display: inline-block; vertical-align: -1.5pt; }
+.sub { font-family: var(--mono); font-weight: 700; font-size: 7.5pt; letter-spacing: 0.1em; text-transform: uppercase; margin: 0.08in 0 0.03in; }
+
+footer { display: flex; justify-content: space-between; align-items: baseline; border-top: 0.9pt solid var(--ink); padding-top: 0.05in;
+  font-family: var(--mono); font-size: 7.5pt; letter-spacing: 0.05em; color: var(--g4); }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div class="eyebrow">Quick guide &middot; keep this with your reader</div>
+  <h1>RSVP RE<span class="f">A</span>DER</h1>
+  <p class="lede">A pocket reader that shows a book <b>one word at a time</b>, so your eyes stay still and the words come to you.</p>
+</header>
+
+<section class="hero">
+  <div>
+    <h2 class="sec">THE RE<span class="f">A</span>DER, AS YOU HOLD IT</h2>
+    {{DEVICE_SVG}}
+  </div>
+  <div class="how">
+    <h2 class="sec">HOW IT RE<span class="f">A</span>DS</h2>
+    <p>Look at the <b style="color:var(--red)">red letter</b>. Every word arrives with that letter in the same spot, so there is nothing to scan and no line to lose.</p>
+    <p>It starts at <b>300 words a minute</b>. Swipe up for faster, down for slower.</p>
+    <div class="shots">
+      <div><img src="{{IMG_PAUSED}}" alt=""><p class="cap"><b>PAUSED</b> the sentence around your place</p></div>
+      <div><img src="{{IMG_PAGE}}" alt=""><p class="cap"><b>PAGES</b> the same book, a page at a time</p></div>
+    </div>
+    <p class="note">Switch with <span class="path">Menu &rsaquo; Read as pages</span>. Your place carries over.</p>
+  </div>
+</section>
+
+<section>
+  <h2 class="sec">BUTTONS <span class="f">A</span>ND TOUCH</h2>
+  <table>
+    <thead><tr>
+      <th style="width:1.45in"></th>
+      <th>Words running</th>
+      <th>Paused</th>
+      <th>Pages</th>
+      <th>Menus</th>
+    </tr></thead>
+    <tbody>
+      <tr><th><span class="k play">PLAY</span> press</th><td class="c1">Pause</td><td>Start reading</td><td>Next page</td><td>Choose the lit row</td></tr>
+      <tr><th><span class="k play">PLAY</span> hold</th><td class="c1">Add a bookmark</td><td>Add a bookmark</td><td>Read on, word by word</td><td>Go back</td></tr>
+      <tr><th><span class="k">BACK</span> press</th><td class="c1">Back one sentence</td><td>Back one sentence</td><td>Previous page</td><td>Light the next row</td></tr>
+      <tr><th><span class="k">BACK</span> hold</th><td class="c1">Pause, open the menu</td><td>Open the menu</td><td>Open the menu</td><td class="no">&ndash;</td></tr>
+      <tr class="gap"><th>Swipe up / down</th><td class="c1">Faster / slower</td><td>Faster / slower</td><td class="no">&ndash;</td><td>Drag to scroll</td></tr>
+      <tr><th>Swipe left / right</th><td class="c1 no">&ndash;</td><td>Back / next sentence</td><td>Next / previous page</td><td>Right: go back</td></tr>
+      <tr><th>Tap</th><td class="c1 no">&ndash;</td><td>Top-row buttons</td><td>Show chapter and page</td><td>Choose a row</td></tr>
+      <tr><th>Touch and hold</th><td class="c1 no">&ndash;</td><td>Add a bookmark</td><td>Bookmark this page</td><td class="no">&ndash;</td></tr>
+      <tr><th>Home key</th><td class="c1 no">&ndash;</td><td>Open the menu</td><td>Open the menu</td><td>Go back</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><b>Hold</b> means about one second. While words run, taps are ignored on purpose, so your grip never interrupts you. Paused, the top row has buttons for the menu, pages, and a bookmark.</p>
+</section>
+
+<section class="cols">
+  <div>
+    <h2 class="sec">ADD <span class="f">A</span> BOOK</h2>
+    <div class="wifi"><img src="{{IMG_WIFI}}" alt=""></div>
+    <ol class="steps">
+      <li>Open the menu and choose <span class="path">Wi-Fi upload</span>.</li>
+      <li>On your phone, join the Wi-Fi network <span class="mono">RSVP-Reader</span>. Its password is on the reader's screen. If the phone warns of no internet, stay connected.</li>
+      <li>In a browser, go to <span class="mono">192.168.4.1</span></li>
+      <li>Pick <span class="mono">.epub</span> or <span class="mono">.txt</span> files and tap <span class="path">Convert &amp; upload</span>.</li>
+      <li>Hold either button to finish. Your book is in <span class="path">Library</span>.</li>
+    </ol>
+    <p class="box">Books must be <b>EPUB or plain text with no copy protection</b>. Free classics: <span class="mono">gutenberg.org</span>, <span class="mono">standardebooks.org</span>. Kindle and Apple Books purchases will not load.</p>
+  </div>
+  <div>
+    <h2 class="sec">THE <span class="f">M</span>ENU</h2>
+    <p class="open">Hold <span class="k">BACK</span> or tap the home key to open it. Tap a row to choose it.</p>
+    <ul class="rows">
+      <li><b>Continue reading</b> your place</li>
+      <li><b>Read as pages</b> switch the view</li>
+      <li><b>Library</b> your books</li>
+      <li><b>Chapters</b> jump to a chapter</li>
+      <li><b>Bookmarks</b> jump to a bookmark</li>
+      <li><b>Wi-Fi upload</b> add books</li>
+      <li><b>Settings</b> speed, text size, brightness, auto-sleep, flip screen, swap buttons</li>
+      <li><b>Stats</b> words, time, speed</li>
+      <li><b>Sleep now</b> choose it twice</li>
+    </ul>
+    <p class="note">After a jump, <b>Back to previous spot</b> undoes it.</p>
+  </div>
+  <div>
+    <h2 class="sec">POWER <span class="f">A</span>ND CARE</h2>
+    <dl>
+      <dt>Charge</dt><dd>with any USB-C cable. {{ICON_BOLT}} means plugged in; it does not change when full.</dd>
+      <dt>Sleep</dt><dd>after 5 idle minutes, never while words run. Your place is saved.</dd>
+      <dt>Wake</dt><dd>with {{WAKE_TEXT}}</dd>
+      <dt>Cover</dt><dd>slides off past the buttons. Turn it over and slide it onto the back to read.</dd>
+      <dt>Upside down?</dt><dd>Turn on <span class="path">Flip screen</span> in Device settings.</dd>
+      <dt>Will not wake?</dt><dd>Plug it in, then press {{WAKE_SHORT}} again.</dd>
+    </dl>
+  </div>
+</section>
+
+<footer><span>RSVP READER &middot; FIRMWARE {{FW}}</span><span>{{FOOT_RIGHT}}</span></footer>
+</div>
+</body>
+</html>
