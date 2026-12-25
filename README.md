@@ -41,9 +41,14 @@ Limits: up to 3 MB of plain text per book (about 500,000 words), which covers ne
 
 ## Controls
 
-"Top" and "bottom" button: **KEY (IO14)** is play/pause and **BOOT (IO0)** is rewind. If they feel upside down in your case, use **Settings > Device settings > Swap buttons**. **Flip screen**, in the same place, rotates the display 180°.
+The reader is held with the two buttons and the USB port on the left. The tables below call the buttons by what they do:
 
-The touch glass also has a **home key**: the spot just past the end of the display, opposite the USB port. A short tap on it means Back (or Menu, from the paused reader). A brush or a thumb resting on it is ignored.
+- **PLAY** is **KEY (IO14)**, the lower button (a dot on the case). It plays and pauses, and it is the only button that wakes the reader.
+- **BACK** is **BOOT (IO0)**, the upper button (a ring on the case). It rewinds and opens the menu.
+
+**Settings > Device settings > Swap buttons** exchanges the two jobs, so the upper button becomes PLAY; KEY still does the waking. **Flip screen**, in the same place, rotates the display 180° for holding the reader with the buttons on the right, where KEY is the upper button. The hints on the screen ("Press the bottom button to wake") follow both settings.
+
+The touch glass also has a **home key**: the small circle just past the end of the display, at the USB end, between the two buttons. A short tap on it means Back (or Menu, from the paused reader). A brush or a thumb resting on it is ignored.
 
 **While the words are running**
 
@@ -51,10 +56,10 @@ Touch is deliberately almost inert here, so holding the reader cannot interrupt 
 
 | Action | What it does |
 |---|---|
-| Top button (KEY) | Pause (to the sentence, or to the page: see Page mode) |
-| Top button, hold | Add a bookmark at the current word |
-| Bottom button (BOOT) | Back one sentence (twice quickly = previous sentence) |
-| Bottom button, hold | Pause and open the menu |
+| PLAY | Pause (to the sentence, or to the page: see Page mode) |
+| PLAY, hold | Add a bookmark at the current word |
+| BACK | Back one sentence (twice quickly = previous sentence) |
+| BACK, hold | Pause and open the menu |
 | Swipe up / down | Faster / slower (25 wpm steps, 100 to 1000 wpm) |
 | Anything else on the screen | Nothing |
 
@@ -66,10 +71,10 @@ The paused screen shows the surrounding sentence (current word in red), chapter,
 
 | Action | What it does |
 |---|---|
-| Top button (KEY) | Play |
-| Top button, hold | Add a bookmark |
-| Bottom button (BOOT) | Back one sentence |
-| Bottom button, hold, or the home key, or the menu button (three bars, top left) | Open the menu |
+| PLAY | Play |
+| PLAY, hold | Add a bookmark |
+| BACK | Back one sentence |
+| BACK, hold, or the home key, or the menu button (three bars, top left) | Open the menu |
 | The add-bookmark button (a plus and a ribbon, top right), or touch and hold the text | Add a bookmark |
 | The page button (a sheet of text, beside the menu button) | Page mode |
 | Swipe up / down | Faster / slower |
@@ -84,15 +89,15 @@ The paused book as ordinary pages: only the text and the progress bar. It shares
 
 | Action | What it does |
 |---|---|
-| Top button (KEY), or swipe left | Next page |
-| Bottom button (BOOT), or swipe right | Previous page |
-| Top button, hold | Read on from this page one word at a time. Pausing brings you back to the page, with the word you stopped on in red |
-| Bottom button, hold, or the home key | Open the menu |
+| PLAY, or swipe left | Next page |
+| BACK, or swipe right | Previous page |
+| PLAY, hold | Read on from this page one word at a time. Pausing brings you back to the page, with the word you stopped on in red |
+| BACK, hold, or the home key | Open the menu |
 | Tap anywhere | Show the chapter, the page number within it, % read and the battery for a few seconds |
 | Touch and hold | Bookmark this page (a ribbon shows in the top right corner) |
 
 - **Getting in and out:** the page button on the paused screen, or **Menu > Read as pages**. **Menu > Read word by word** goes back. Each book remembers which mode it was in.
-- **Settings > When paused: Page** makes every pause land on the page, so the buttons alone take you from words to page and back: tap the top button to pause onto the page, hold it to carry on.
+- **Settings > When paused: Page** makes every pause land on the page, so the buttons alone take you from words to page and back: tap PLAY to pause onto the page, hold it to carry on.
 - **Settings > Page text:** Large is seven lines, about 35 words a page; Small is eight lines, about 50.
 - Taps never turn a page, on purpose: page turns are on the buttons (and on a full sideways swipe). The swipe directions are the usual e-reader ones, which is the opposite of the paused screen's "swipe left = back a sentence".
 - Reading on from a page starts at the page's first word, or at the red word if you have not turned since arriving.
@@ -108,11 +113,11 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 | Tap a row | Open / choose it |
 | Drag up / down | Scroll (the list follows your finger) |
 | "< Back", the home key, or swipe right | Back |
-| Bottom button | Move the highlight to the next row that does something |
-| Top button | Choose the highlighted row |
-| Top button, hold | Back |
+| BACK | Move the highlight to the next row that does something |
+| PLAY | Choose the highlighted row |
+| PLAY, hold | Back |
 
-**Chapters and Bookmarks** jump to a place in the book. The menu then offers **Back to previous spot**, so a wrong pick costs nothing. Bookmarks lists each one with its first words, % read and chapter. To delete one, tap the button with the red X at the end of its row and then **Delete?** to confirm (with buttons: hold the bottom button twice).
+**Chapters and Bookmarks** jump to a place in the book. The menu then offers **Back to previous spot**, so a wrong pick costs nothing. Bookmarks lists each one with its first words, % read and chapter. To delete one, tap the button with the red X at the end of its row and then **Delete?** to confirm (with buttons: hold BACK twice).
 
 **Settings** opens the reader settings:
 - Speed: tap **-** or **+**.
@@ -133,7 +138,7 @@ Rows are finger-sized, three to a screen. A row lights up while your finger is o
 - Battery level appears top-right. With a USB cable in, the icon changes to a battery with a green bolt through it, and "Charging" shows for a moment when the cable goes in; pulling the cable shows "On battery" and the level. The reader notices a cable within about 3 seconds.
 - What that icon can and can't tell you: the board gives the processor no charge-status signal. The battery pin just reads the USB rail while a cable is in. So the bolt means "on USB power, and the charger is looking after the cell". The reader can't tell charging from full, can't show the level until the cable is out, and can't tell whether a battery is fitted at all. Auto-sleep still applies on USB; the cell keeps charging while the reader sleeps.
 - Your position saves every 30 seconds while reading or turning pages, whenever you pause, and before sleep. Each book keeps its own place and bookmarks.
-- **Auto-sleep:** after the idle time set in Device settings (not while playing, and not in Wi-Fi mode; in Page mode the time counts from the last page turn), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake.** The menu opens with *Continue reading* highlighted. You can also choose **Menu > Sleep now**.
+- **Auto-sleep:** after the idle time set in Device settings (not while playing, and not in Wi-Fi mode; in Page mode the time counts from the last page turn), it saves and goes into deep sleep with the screen powered off. **Press the KEY (IO14) button to wake**: the lower button as the reader is normally held, and the screen says which before it sleeps. The menu opens with *Continue reading* highlighted. You can also choose **Menu > Sleep now**.
 - **Wi-Fi and CPU speed:** the Wi-Fi radio is off except on the Wi-Fi upload screen. The reading screen runs the processor at a third of its full speed (`CPU_MHZ_READING` in `src/config.h`); menus, opening a book and Wi-Fi run at full speed. About shows the reading speed in use and how long one word takes to draw.
 - **Low battery:** below about 3.2 V the reader saves and sleeps on its own rather than run the cell flat, in Wi-Fi mode as well.
 - The BOOT button can't wake it, on purpose: holding BOOT during a wake could drop the chip into download mode.
@@ -202,7 +207,7 @@ The simulator compiles the real `main.cpp`, `gesture.cpp`, `paginate.cpp` and `s
 ## Tuning on your board
 
 - **Touch.** Set `TOUCH_TRACE` to 1 in `src/config.h` and open the serial monitor: every raw sample and every recognised gesture is printed. Use it to check the orientation (`TOUCH_SWAP_XY` / `TOUCH_INVERT_X` / `TOUCH_INVERT_Y`) and to adjust the gesture thresholds next to them (tap slop, swipe distances, minimum tap time). Touching the home key should print `home` with raw coordinates near 85, 360.
-- **Which physical button is "top".** Use Swap buttons if needed.
+- **Which button is PLAY.** Use Swap buttons to move it to the upper button. The hints on the screen work out top and bottom in `keyIsTop()` and `playIsTop()` in `src/main.cpp`.
 - **Page mode text.** The two sizes (font, line height, lines a page) are `PAGE_STYLES` in `src/main.cpp`.
 - **Battery % curve.** It is a rough LiPo table; adjust it in `batteryPct()`. The low-battery cutoff is `BAT_CUTOFF_MV` in `src/config.h`.
 - **Display colours and offset.** If colours look inverted or the image is shifted, check `invert` / `offset_x` in `src/lgfx_tdisplay.h`.

@@ -28,3 +28,5 @@ int simPageHeadWords() { ensurePages(); return (int)(pgHeadEnd - pgA); }
 // Power.
 bool simUsb() { return usbPower; }
 const char* simToast() { return toastUntil ? toastMsg.c_str() : ""; }
+bool simKeyIsTop() { return keyIsTop(); }
+bool simPlayIsTop() { return playIsTop(); }
