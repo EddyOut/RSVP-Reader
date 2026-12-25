@@ -4,16 +4,20 @@ A one-page user guide for whoever ends up holding the reader: what the buttons a
 the touch screen do in each mode, the menu, adding books over Wi-Fi, charging and
 sleep. US Letter, portrait.
 
+The sheet calls the buttons TOP and BOTTOM, the same words the reader's screen
+uses in its hints. The dot and ring moulded into the case's buttons are too faint
+to point people at, so the sheet does not mention them.
+
 There are two sheets, because which button starts and pauses reading depends on
 the reader's **Swap buttons** setting. Print the one that matches the reader:
 
-| File | PLAY is | Swap buttons |
+| File | Reading starts and pauses on | Swap buttons |
 |---|---|---|
-| `rsvp-reader-quick-guide-play-lower.pdf` | the lower button (dot mark) | Off, the default |
-| `rsvp-reader-quick-guide-play-upper.pdf` | the upper button (ring mark) | On |
+| `rsvp-reader-quick-guide-play-bottom.pdf` | the bottom button | Off, the default |
+| `rsvp-reader-quick-guide-play-top.pdf` | the top button | On |
 
 Both assume the reader is held the way the case label reads: buttons and USB port
-on the left, Flip screen off. Held that way the lower button is KEY, the only one
+on the left, Flip screen off. Held that way the bottom button is KEY, the only one
 that can wake the reader, whichever sheet you print.
 
 Print at 100% ("actual size"), not "fit to page". Nothing is closer than 0.3 in to

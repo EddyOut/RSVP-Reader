@@ -4,7 +4,7 @@
     sim/run.sh                                   # screenshots into sim/out/
     python3 docs/quick-guide/build.py --literata <folder>   # writes the two PDFs beside this file
 
-Two sheets are built, because which button is PLAY depends on the reader's
+Two sheets are built, because which button starts reading depends on the reader's
 "Swap buttons" setting (see README.md here). Needs Pillow, Node with Playwright,
 and these fonts: Inter Display Black, JetBrains Mono, and Literata. Literata is
 read from --literata (the "files" folder of the @fontsource/literata npm
@@ -20,12 +20,11 @@ INK, RED, AMBER, GREEN, G2, G3 = "#1a1714", "#d92d20", "#e09a12", "#3d9a4b", "#d
 
 # Case and board geometry in mm, from case/rsvp_case.py. y runs along the reader
 # from the USB end; x across it. As held (USB end and buttons on the left),
-# +x is up, so BOOT (ring mark) is the upper button and KEY (dot mark) the lower.
+# +x is up, so BOOT is the top button and KEY the bottom one.
 OUT_Y0, OUT_Y1, OUT_X, CORNER_R = -1.9, 62.75, 18.4, 3.5
 OPENING = (5.5, 56.3, 13.2, 3.5)             # y0, y1, half width, radius: the glass you can see
 ACTIVE = (12.18, 54.90, 11.35)               # y0, y1, half width: the lit screen
 BTN = (-0.2, 3.3, 6.2, 16.0)                 # y0, y1, |x| inner, |x| outer
-MARK_Y, BOOT_X, KEY_X = 1.55, 8.75, -9.35
 HOME_Y = 8.8                                 # home key ring, centred across the glass
 K = 4.72                                     # px per mm: 1.25 x life size at 96 px per inch
 OX, OY = 152, 24
@@ -35,16 +34,18 @@ def X(y): return OX + (y - OUT_Y0) * K
 def Y(x): return OY + (OUT_X - x) * K
 
 
-def chip(x, y, name, anchor="end"):
-    w = 34
-    x0 = x - w if anchor == "end" else x
-    play = name == "PLAY"
+def chip(x, y, name, play):
+    """A button's name in a box, its right edge at x. The play button's is red."""
+    w = 6.6 * len(name) + 10
+    x0 = x - w
     return (f'<rect x="{x0}" y="{y - 11}" width="{w}" height="14.5" fill="{RED if play else "#fff"}" stroke="{RED if play else INK}" stroke-width="1"/>'
             f'<text class="n" x="{x0 + w / 2}" y="{y}" text-anchor="middle" style="fill:{"#fff" if play else INK}">{name}</text>')
 
 
-def device_svg(play_upper, screen_img):
-    up, lo = ("PLAY", "BACK") if play_upper else ("BACK", "PLAY")
+def device_svg(play_top, screen_img):
+    """The buttons are named by where they are, TOP and BOTTOM, the words the
+    reader's own screen uses. The case's dot and ring marks are too faint to
+    point at, so they are not drawn."""
     o = []
     a = o.append
     a('<svg viewBox="0 0 470 223" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The reader, front view">')
@@ -58,18 +59,11 @@ def device_svg(play_upper, screen_img):
     # home key
     hxp, hyp = X(HOME_Y), Y(0)
     a(f'<circle cx="{hxp:.1f}" cy="{hyp:.1f}" r="6.8" fill="none" stroke="{AMBER}" stroke-width="1.8"/>')
-    # buttons: upper is BOOT (ring), lower is KEY (dot)
+    # buttons: the top one is BOOT, the bottom one KEY. The play button is drawn red.
     by0, by1, bi, bo = BTN
-    for upper in (True, False):
-        name = up if upper else lo
-        play = name == "PLAY"
-        ytop = Y(bo) if upper else Y(-bi)
-        a(f'<rect x="{X(by0):.1f}" y="{ytop:.1f}" width="{(by1 - by0) * K:.1f}" height="{(bo - bi) * K:.1f}" fill="{RED if play else "#fff"}" stroke="{INK}" stroke-width="1.2"/>')
-        mc = "#fff" if play else INK
-        if upper:
-            a(f'<circle cx="{X(MARK_Y):.1f}" cy="{Y(BOOT_X):.1f}" r="4.6" fill="none" stroke="{mc}" stroke-width="1.5"/>')
-        else:
-            a(f'<circle cx="{X(MARK_Y):.1f}" cy="{Y(KEY_X):.1f}" r="3.8" fill="{mc}"/>')
+    for top in (True, False):
+        ytop = Y(bo) if top else Y(-bi)
+        a(f'<rect x="{X(by0):.1f}" y="{ytop:.1f}" width="{(by1 - by0) * K:.1f}" height="{(bo - bi) * K:.1f}" fill="{RED if top == play_top else "#fff"}" stroke="{INK}" stroke-width="1.2"/>')
     # USB plug stub on the left end
     uy = Y(-0.15)
     a(f'<rect x="{X(OUT_Y0) - 15:.1f}" y="{uy - 14:.1f}" width="14" height="28" rx="3" fill="#fff" stroke="{INK}" stroke-width="1.2" stroke-dasharray="3 2.2"/>')
@@ -77,17 +71,19 @@ def device_svg(play_upper, screen_img):
     lx = 118
     cy_up, cy_lo = Y((bi + bo) / 2), Y(-(bi + bo) / 2)
     a(f'<path class="lead" d="M{lx + 5} {cy_up:.1f} H{X(by0) - 2:.1f}"/><circle cx="{X(by0) - 2:.1f}" cy="{cy_up:.1f}" r="1.9" fill="{INK}"/>')
-    a(chip(lx, cy_up - 9, up))
-    a(f'<text x="{lx}" y="{cy_up + 7:.1f}" text-anchor="end">upper button,</text>')
-    a(f'<text x="{lx}" y="{cy_up + 20:.1f}" text-anchor="end">marked with a ring</text>')
+    does = lambda play: ["starts and pauses"] if play else ["back a sentence;", "hold for the menu"]
+    a(chip(lx, cy_up - 9, "TOP", play_top))
+    for i, line in enumerate(does(play_top)):
+        a(f'<text x="{lx}" y="{cy_up + 7 + 13 * i:.1f}" text-anchor="end">{line}</text>')
     a(f'<path class="lead" d="M{lx + 5} {uy:.1f} H{X(OUT_Y0) - 16:.1f}"/>')
     a(f'<text class="n" x="{lx}" y="{uy - 1:.1f}" text-anchor="end">USB-C</text>')
     a(f'<text x="{lx}" y="{uy + 12:.1f}" text-anchor="end">charging port</text>')
     a(f'<path class="lead" d="M{lx + 5} {cy_lo:.1f} H{X(by0) - 2:.1f}"/><circle cx="{X(by0) - 2:.1f}" cy="{cy_lo:.1f}" r="1.9" fill="{INK}"/>')
-    a(chip(lx, cy_lo - 9, lo))
-    a(f'<text x="{lx}" y="{cy_lo + 7:.1f}" text-anchor="end">lower button,</text>')
-    a(f'<text x="{lx}" y="{cy_lo + 20:.1f}" text-anchor="end">marked with a dot.</text>')
-    a(f'<text x="{lx}" y="{cy_lo + 33:.1f}" text-anchor="end" style="font-weight:700">It wakes the reader.</text>')
+    a(chip(lx, cy_lo - 9, "BOTTOM", not play_top))
+    lines = does(not play_top)
+    for i, line in enumerate(lines):
+        a(f'<text x="{lx}" y="{cy_lo + 7 + 13 * i:.1f}" text-anchor="end">{line}</text>')
+    a(f'<text x="{lx}" y="{cy_lo + 7 + 13 * len(lines):.1f}" text-anchor="end" style="font-weight:700">It wakes the reader.</text>')
     # home key: leader down and out below the body
     bottom = Y(-OUT_X)
     a(f'<path class="lead" d="M{hxp:.1f} {hyp + 9.5:.1f} V{bottom + 15:.1f} H{hxp + 10:.1f}"/>')
@@ -192,19 +188,20 @@ def main():
     tpl = open(os.path.join(HERE, "guide.template.html")).read()
     faces = font_faces(a.literata)
     png = lambda n: data_uri(os.path.join(img, n), "image/png")
-    play_chip = '<span class="k play">PLAY</span>'
-    back_chip = '<span class="k">BACK</span>'
     variants = {
-        # file suffix: (PLAY is the upper button, wake sentence, wake button, footer note)
-        "play-lower": (False, f"a press of {play_chip}. The other button cannot wake it.", play_chip, "SET UP WITH SWAP BUTTONS OFF"),
-        "play-upper": (True, f"a press of {back_chip}, the lower button. {play_chip} cannot wake it.", back_chip, "SET UP WITH SWAP BUTTONS ON"),
+        # file suffix: (the play button is the top one, footer note)
+        "play-bottom": (False, "SET UP WITH SWAP BUTTONS OFF"),
+        "play-top": (True, "SET UP WITH SWAP BUTTONS ON"),
     }
-    for suffix, (play_upper, wake, wake_short, note) in variants.items():
+    for suffix, (play_top, note) in variants.items():
+        top = f'<span class="k{" play" if play_top else ""}">TOP</span>'
+        bottom = f'<span class="k{"" if play_top else " play"}">BOTTOM</span>'
+        play, back = (top, bottom) if play_top else (bottom, top)
         html = tpl
         for k, v in {
-            "FONT_FACES": faces, "DEVICE_SVG": device_svg(play_upper, png("12_playing.png")),
+            "FONT_FACES": faces, "DEVICE_SVG": device_svg(play_top, png("12_playing.png")),
             "IMG_PAUSED": png("08_paused.png"), "IMG_PAGE": png("63_page_next.png"), "IMG_WIFI": png("wifi_upload.png"),
-            "ICON_BOLT": ICON_BOLT, "WAKE_TEXT": wake, "WAKE_SHORT": wake_short,
+            "ICON_BOLT": ICON_BOLT, "PLAY": play, "BACK": back, "BOTTOM": bottom,   # the bottom button (KEY) is the one that wakes it
             "FW": f"{fw} &middot; {note}", "FOOT_RIGHT": "github.com/EddyOut/RSVP-Reader",
         }.items():
             html = html.replace("{{" + k + "}}", v)

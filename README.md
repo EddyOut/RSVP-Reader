@@ -43,8 +43,8 @@ Limits: up to 3 MB of plain text per book (about 500,000 words), which covers ne
 
 The reader is held with the two buttons and the USB port on the left. The tables below call the buttons by what they do:
 
-- **PLAY** is **KEY (IO14)**, the lower button (a dot on the case). It plays and pauses, and it is the only button that wakes the reader.
-- **BACK** is **BOOT (IO0)**, the upper button (a ring on the case). It rewinds and opens the menu.
+- **PLAY** is **KEY (IO14)**, the lower button. It plays and pauses, and it is the only button that wakes the reader.
+- **BACK** is **BOOT (IO0)**, the upper button. It rewinds and opens the menu.
 
 **Settings > Device settings > Swap buttons** exchanges the two jobs, so the upper button becomes PLAY; KEY still does the waking. **Flip screen**, in the same place, rotates the display 180° for holding the reader with the buttons on the right, where KEY is the upper button. The hints on the screen ("Press the bottom button to wake") follow both settings.
 
