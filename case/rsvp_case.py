@@ -85,6 +85,8 @@ BATT_SPARE = 0.4        # swelling allowance above the cell
 BATT_SIDE = 0.3         # clearance each side of the cell
 BAY_WALL = 1.0          # cradle side walls beside the cell
 BAY_GAP = 0.3           # cradle side wall to case wall
+STOP_T = 2.4            # far-end battery stop wall; grows away from the cell (was 0.8, broke on support removal)
+STOP_HALF_W = 13.0      # thickened part of the stop wall, |x|; clear of the boss gussets
 
 # ---------------------------------------------------------------------------
 # Case design parameters
@@ -122,11 +124,36 @@ STEM_Y = 2.0
 GROOVE_FROM_FACE = 2.7  # groove centre below the front face / above the back face
 GROOVE_HALF = 1.0       # half-height at the wall surface
 GROOVE_DEPTH = 0.8      # 45 degree flanks, so 0.2 half-height at the bottom
-COVER_T = 1.2
+COVER_T = 1.6            # plate; 1.2 behind the 0.4 label. Grows outward only, fit unchanged
 COVER_WALL = 1.2
+COVER_EDGE_R = 1.0       # round on the outer face perimeter (the plate side; prints on the bed)
+COVER_RIM_R = 0.5        # round on the outer rim edge and the open end
 COVER_FIT = 0.2
 DETENT = 0.2            # interference of the snap bump
+# Front groove offset from the face, beyond nominal. The cover was snug stowed on the
+# back (the lid's stack-up pulls its lips against the groove flanks) but loose on the
+# front, where it had the full 0.28 mm of lip play. Moving the body's front groove away
+# from the face takes that play out: 0.28 is zero play, more is preload. Body only.
+# At 0.25 the front cover has about 0.04 mm of lift and side play left.
+FRONT_GROOVE_SHIFT = 0.25
 DETENT_Y = 3.6           # near the USB end: the lip rides the bump only for the last 3 mm
+
+# Cover label: a flush inlay in the cover's outer face, its own part in the 3MF so
+# Bambu Studio can print it in a second filament (black on a red cover). The cover
+# prints outer face down, so the label is in the first LABEL_DEPTH of the print
+# and needs only a couple of filament changes. Reads along the long axis, the way
+# the reader is held (LABEL_USB_SIDE).
+LABEL_TEXT = "RSVP READER"
+LABEL_SIZE = 7.5        # font size; about 52 x 5.7 mm for "RSVP READER" in Inter Display Black
+LABEL_DEPTH = 0.4       # two 0.2 mm layers; the cover plate is 1.2
+# Black weight: strokes about 1.2 mm, three 0.42 mm lines. Bold's 0.85 mm curves
+# printed with gaps; the S came out red.
+LABEL_FONTS = ("/usr/share/fonts/opentype/inter/InterDisplay-Black.otf",
+               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+# Which side the USB end (and the buttons) is on as you read the label from the front.
+# "left": held with the buttons on the left. "right": held with KEY on top, USB at the right.
+LABEL_USB_SIDE = "left"
+LABEL_DEFLECTION = 0.01  # glyph curves become polygons this close to the true outline
 
 # Screws: M2 x 8 countersunk, thread-forming into the bosses.
 BOSS_R = 1.75
@@ -308,10 +335,11 @@ def make_body() -> cq.Workplane:
 
     # Cover grooves on both long sides, front and back, with snap bumps
     for side in (-1, 1):
-        for zc in (ZC_FRONT, ZC_BACK):
+        # (groove centre, bump centre): the front bump stays on the lip's centre line
+        for zc, zb in ((ZC_FRONT + FRONT_GROOVE_SHIFT, ZC_FRONT), (ZC_BACK, ZC_BACK)):
             body = body.cut(groove_profile(zc, OUT_X, GROOVE_DEPTH, GROOVE_HALF, OUT_Y0 - 5, OUT_Y1 + 5, side))
             xf = side * (OUT_X - GROOVE_DEPTH)
-            bump = (cq.Workplane("XY").workplane(offset=zc - 0.2)
+            bump = (cq.Workplane("XY").workplane(offset=zb - 0.2)
                     .polyline([(xf - side * 0.05, DETENT_Y - 1.6), (xf + side * (DETENT + 0.25), DETENT_Y),
                                (xf - side * 0.05, DETENT_Y + 1.6)]).close().extrude(0.4))
             body = body.union(bump)
@@ -321,7 +349,7 @@ def make_body() -> cq.Workplane:
 def make_cradle() -> cq.Workplane:
     zb = Z_GLASS_BOT
     z_top = Z_LID_IN - SPIGOT
-    y_end = BATT_Y1 + 1.2                     # far end: battery stop wall
+    y_end = BATT_Y1 + BATT_SPARE + 0.8        # far end of the rails, side walls and full-width stop wall
     parts = []
     for sx in (-1, 1):
         xa, xb = (-RAIL_X1, -RAIL_X0) if sx < 0 else (RAIL_X0, RAIL_X1)
@@ -343,6 +371,11 @@ def make_cradle() -> cq.Workplane:
     # Battery shelf, bridging the rails, and the stop wall at the far end
     c = c.union(box(-RAIL_X1, RAIL_X1, SHELF_Y0, y_end, SHELF_Z, Z_BAY0))
     c = c.union(box(-RAIL_X1, RAIL_X1, BATT_Y1 + BATT_SPARE, y_end, Z_BAY0 - 0.01, z_top))
+    # Thicken the stop wall away from the cell, between the screw bosses: their
+    # gussets sit outboard of |x| 13.2 and the cradle must drop in past them.
+    y_stop = BATT_Y1 + BATT_SPARE + STOP_T
+    assert y_stop <= CAV_Y1 - 0.6, "stop wall too thick for the cavity"
+    c = c.union(box(-STOP_HALF_W, STOP_HALF_W, y_end - 0.01, y_stop, SHELF_Z, z_top))
     # The bay for the cell and its folded lead
     c = c.cut(box(-BAY_X, BAY_X, BAY_Y0, BATT_Y1 + BATT_SPARE, Z_BAY0, z_top + 1))
     # Stop at the lead end: central, so the lead passes on either side
@@ -384,14 +417,68 @@ def make_lid() -> cq.Workplane:
     return lid
 
 
+def make_label() -> cq.Workplane:
+    """The label text, flush with the cover's outer face (cover in its front position)."""
+    font = next((f for f in LABEL_FONTS if os.path.exists(f)), None)
+    kw = {"fontPath": font} if font else {"font": "Sans", "kind": "bold"}
+    glyphs = cq.Workplane("XY").text(LABEL_TEXT, LABEL_SIZE, LABEL_DEPTH, halign="center", valign="center", **kw)
+    # Rebuild each glyph from polygons: flat-sided walls slice predictably, and the
+    # cover's recess (cut with this same solid) gets identical edges.
+    from OCP.BRepAdaptor import BRepAdaptor_CompCurve
+    from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+
+    def polygon(wire):
+        c = BRepAdaptor_CompCurve(wire.wrapped)
+        d = GCPnts_QuasiUniformDeflection(c, LABEL_DEFLECTION)
+        pts = []
+        for i in range(1, d.NbPoints() + 1):
+            q = c.Value(d.Parameter(i))
+            v = cq.Vector(q.X(), q.Y(), 0)
+            if not pts or (v - pts[-1]).Length > 1e-4:
+                pts.append(v)
+        if (pts[0] - pts[-1]).Length <= 1e-4:
+            pts.pop()
+        return cq.Wire.makePolygon(pts, close=True)
+
+    solids = []
+    for f in glyphs.faces("<Z").vals():
+        face = cq.Face.makeFromWires(polygon(f.outerWire()), [polygon(w) for w in f.innerWires()])
+        solids.append(cq.Solid.extrudeLinear(face, cq.Vector(0, 0, LABEL_DEPTH)))
+    t = cq.Workplane("XY").newObject([cq.Compound.makeCompound(solids)])
+    # Text is built readable from +z. Seen from the front (-z) with KEY at the top
+    # (USB at the right), "right" is -y and "up" is -x: a half turn about (1, -1, 0)
+    # maps x->-y, y->-x, z->-z.
+    t = t.rotate((0, 0, 0), (1, -1, 0), 180)
+    if LABEL_USB_SIDE == "left":
+        # Held the other way round: a half turn in the face plane, so right is +y and up is +x.
+        t = t.rotate((0, 0, 0), (0, 0, 1), 180)
+    else:
+        assert LABEL_USB_SIDE == "right", LABEL_USB_SIDE
+    bb = t.val().BoundingBox()
+    z_out = Z_FACE - COVER_T
+    yc = (OUT_Y0 + OUT_Y1) / 2 + 1.5          # a little toward the closed end, clear of the button reliefs
+    return t.translate((-(bb.xmin + bb.xmax) / 2, yc - (bb.ymin + bb.ymax) / 2, z_out - bb.zmin))
+
+
 def make_cover() -> cq.Workplane:
     """Built in its front (closed) position."""
     z_top = Z_FACE - COVER_T
     z_bot = ZC_FRONT + GROOVE_HALF + 0.4
     g = COVER_FIT
-    shell = outline(g + COVER_WALL, z_top, z_bot)
+    # Square in plan at the open end: following the body's corner radius there
+    # thinned the walls to a knife edge where the end is cut off.
+    shell = outline(g + COVER_WALL, z_top, z_bot, open_usb_end=True)
+    shell = shell.faces("<Z").edges().fillet(COVER_EDGE_R)       # outer face perimeter
+    shell = shell.faces(">Z").edges().fillet(COVER_RIM_R)        # rim, outside edge
     shell = shell.cut(box(-50, 50, OUT_Y0 - 20, OUT_Y0, z_top - 1, z_bot + 1))     # open USB end
     shell = shell.cut(outline(g, Z_FACE, z_bot + 1, open_usb_end=True))
+    # Open end: round the plate's outer edge and the wall ends, both sides of the
+    # wall (the inside round is a lead-in onto the body). The plate's inner edge stays.
+    shell = shell.edges(cq.selectors.BoxSelector((-50, OUT_Y0 - 0.01, z_top - 0.01),
+                                                 (50, OUT_Y0 + 0.01, z_bot + 0.01))) \
+        .edges(cq.selectors.InverseSelector(cq.selectors.BoxSelector(
+            (-OUT_X - g + 0.01, OUT_Y0 - 1, Z_FACE - 0.01), (OUT_X + g - 0.01, OUT_Y0 + 1, z_bot + 1)))) \
+        .fillet(COVER_RIM_R)
     # Lips that ride in the body grooves, straight part of the sides only
     # The lip starts 1.2 mm ahead of its notch: that short tooth is what snaps
     # over the bump, so the bump is ridden only in the last few mm of travel.
@@ -415,6 +502,8 @@ def make_cover() -> cq.Workplane:
     for sx in (-1, 1):
         xa, xb = sorted((sx * (BTN_X_IN - 0.6), sx * (BTN_X_HINGE + 0.4)))
         shell = shell.cut(box(xa, xb, BTN_Y[0] - 0.9, BTN_Y[1] + 0.9, Z_FACE - 0.5, Z_FACE + 0.1))
+    if LABEL_TEXT:
+        shell = shell.cut(make_label())
     return shell
 
 
@@ -430,29 +519,76 @@ PRINT = {
 }
 
 
-def oriented(shape: cq.Workplane, flip: bool) -> cq.Shape:
-    s = shape.val()
-    if flip:
-        s = s.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 1, 0), 180)
+def oriented(shape: cq.Workplane, flip: bool, *also: cq.Workplane):
+    """Print pose: flipped if asked, centred, on z = 0. Shapes in `also` (such as the
+    cover label) get the same move, so they stay registered; then a list is returned."""
+    def pose(s):
+        return s.rotate(cq.Vector(0, 0, 0), cq.Vector(0, 1, 0), 180) if flip else s
+    s = pose(shape.val())
     bb = s.BoundingBox()
-    return s.translate(cq.Vector(-(bb.xmin + bb.xmax) / 2, -(bb.ymin + bb.ymax) / 2, -bb.zmin))
+    d = cq.Vector(-(bb.xmin + bb.xmax) / 2, -(bb.ymin + bb.ymax) / 2, -bb.zmin)
+    if not also:
+        return s.translate(d)
+    return [s.translate(d)] + [pose(a.val()).translate(d) for a in also]
 
 
 def mesh(shape: cq.Shape, tol=0.01, ang=0.15):
+    """Indexed, welded triangle mesh. CadQuery tessellates face by face with its own
+    copy of every vertex, so neighbouring faces don't share points. The 3MF spec wants
+    a manifold mesh by vertex index, and a slicer chains its contours along shared
+    edges: unwelded, the many small faces of a curved letter sliced into broken loops
+    and printed empty. Vertices on the same point are merged here."""
     verts, tris = shape.tessellate(tol, ang)
-    return [(v.x, v.y, v.z) for v in verts], tris
+    index, out_v, remap = {}, [], []
+    for v in verts:
+        key = (round(v.x, 5), round(v.y, 5), round(v.z, 5))
+        if key not in index:
+            index[key] = len(out_v)
+            out_v.append((v.x, v.y, v.z))
+        remap.append(index[key])
+    out_t = []
+    for a, b, c in tris:
+        a, b, c = remap[a], remap[b], remap[c]
+        if a != b and b != c and a != c:
+            out_t.append((a, b, c))
+    return out_v, out_t
 
 
-def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]]):
-    """Plain 3MF (core spec). Bambu Studio opens it as geometry; settings come from the slicer."""
-    res, items = [], []
-    for i, (name, shp, (px, py)) in enumerate(objects, start=1):
+def write_3mf(path: str, objects: list):
+    """Plain 3MF (core spec). Bambu Studio opens it as geometry; settings come from the slicer.
+    An object is (name, shape, (x, y)), or (name, [(part name, shape, filament), ...], (x, y))
+    for one object made of several parts. A multi-part object is written as one mesh
+    object per part plus a container object whose <components> list them. Bambu Studio
+    makes each component a part, and takes each part's name and filament from
+    Metadata/model_settings.config, keyed by the part's object id."""
+    res, items, cfg = [], [], []
+    oid = 0
+
+    def mesh_object(name, shp):
+        nonlocal oid
+        oid += 1
         v, t = mesh(shp)
         vs = "".join(f'<vertex x="{x:.4f}" y="{y:.4f}" z="{z:.4f}"/>' for x, y, z in v)
         ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in t)
-        res.append(f'<object id="{i}" name="{name}" type="model"><mesh><vertices>{vs}</vertices>'
+        res.append(f'<object id="{oid}" name="{name}" type="model"><mesh><vertices>{vs}</vertices>'
                    f'<triangles>{ts}</triangles></mesh></object>')
-        items.append(f'<item objectid="{i}" transform="1 0 0 0 1 0 0 0 1 {px:.3f} {py:.3f} 0"/>')
+        return oid
+
+    for name, shp, (px, py) in objects:
+        if isinstance(shp, list):
+            part_ids = [(mesh_object(pn, ps), pn, fil) for pn, ps, fil in shp]
+            oid += 1
+            comps = "".join(f'<component objectid="{pid}"/>' for pid, _, _ in part_ids)
+            res.append(f'<object id="{oid}" name="{name}" type="model"><components>{comps}</components></object>')
+            parts = "".join(f'<part id="{pid}" subtype="normal_part">'
+                            f'<metadata key="name" value="{pn}"/><metadata key="extruder" value="{fil}"/></part>'
+                            for pid, pn, fil in part_ids)
+            cfg.append(f'<object id="{oid}"><metadata key="name" value="{name}"/>'
+                       f'<metadata key="extruder" value="{part_ids[0][2]}"/>{parts}</object>')
+            top = oid
+        else:
+            top = mesh_object(name, shp)
+        items.append(f'<item objectid="{top}" transform="1 0 0 0 1 0 0 0 1 {px:.3f} {py:.3f} 0"/>')
     model = ('<?xml version="1.0" encoding="UTF-8"?>\n'
              '<model unit="millimeter" xml:lang="en-US" '
              'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
@@ -463,6 +599,7 @@ def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]
           '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
           '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
           '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+          '<Default Extension="config" ContentType="text/xml"/>'
           '</Types>')
     rels = ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -472,6 +609,9 @@ def write_3mf(path: str, objects: list[tuple[str, cq.Shape, tuple[float, float]]
         z.writestr("[Content_Types].xml", ct)
         z.writestr("_rels/.rels", rels)
         z.writestr("3D/3dmodel.model", model)
+        if cfg:
+            z.writestr("Metadata/model_settings.config",
+                       '<?xml version="1.0" encoding="UTF-8"?>\n<config>' + "".join(cfg) + '</config>')
 
 
 def body_with_stem_gap(g: float) -> cq.Workplane:
@@ -505,10 +645,17 @@ def main(out_dir: str):
     # A1 mini plate is 180 x 180; place parts around its centre.
     layout = {"body": (60, 90), "cover": (106, 90), "lid": (150, 58), "cradle": (150, 125)}
     for name, wp in parts.items():
-        s = oriented(wp, PRINT[name][1])
-        write_3mf(os.path.join(out_dir, f"rsvp_case_{name}.3mf"), [(name, s, (90, 90))])
+        if name == "cover" and LABEL_TEXT:
+            # the label inlay is its own part, on filament 2 (black on a red cover)
+            s, lab = oriented(wp, PRINT[name][1], make_label())
+            obj = [("cover", s, 1), ("label", lab, 2)]
+            cq.exporters.export(make_label(), os.path.join(out_dir, "rsvp_case_cover_label.step"))
+        else:
+            s = oriented(wp, PRINT[name][1])
+            obj = s
+        write_3mf(os.path.join(out_dir, f"rsvp_case_{name}.3mf"), [(name, obj, (90, 90))])
         cq.exporters.export(wp, os.path.join(out_dir, f"rsvp_case_{name}.step"))
-        plate.append((name, s, layout[name]))
+        plate.append((name, obj, layout[name]))
         bb = s.BoundingBox()
         print(f"{name:7s} {bb.xlen:6.1f} x {bb.ylen:6.1f} x {bb.zlen:5.1f} mm  volume {s.Volume()/1000:5.2f} cm3")
     write_3mf(os.path.join(out_dir, "rsvp_case_all_parts.3mf"), plate)
